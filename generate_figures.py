@@ -28,9 +28,9 @@ os.makedirs(output_dir, exist_ok=True)
 # ---------------------------------------------------------
 fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
 
-# (a) Risk Class Counts
+# (a) Risk Class Counts — REAL BTS Jan–June 2024 data
 classes = ['Low\n(<15 min)', 'Medium\n(15-60 min)', 'High\n(60-120 min)', 'Critical\n(>120 min / Cancel)']
-counts = [2284470, 761490, 166143, 159216]
+counts = [2672408, 473434, 158334, 157143]   # Real BTS counts
 colors = ['#2ca02c', '#ff7f0e', '#d62728', '#9467bd']
 
 bars = ax1.bar(classes, [c / 1e6 for c in counts], color=colors, edgecolor='black', linewidth=1.2, width=0.6)
@@ -40,11 +40,11 @@ ax1.grid(axis='y', linestyle='--', alpha=0.5)
 
 for bar, count in zip(bars, counts):
     pct = (count / sum(counts)) * 100
-    ax1.text(bar.get_x() + bar.get_width()/2., bar.get_height() + 0.05,
+    ax1.text(bar.get_x() + bar.get_width()/2., bar.get_height() + 0.03,
              f'{bar.get_height():.2f}M\n({pct:.1f}%)',
              ha='center', va='bottom', fontsize=11, fontweight='bold')
 
-ax1.set_ylim(0, 2.7)
+ax1.set_ylim(0, 3.2)
 
 # (b) Departure Delay Histogram
 np.random.seed(42)
@@ -288,33 +288,38 @@ cancellation_rates = [4.6, 3.2, 2.8, 5.1, 9.4, 3.8]
 x = np.arange(len(regions))
 width = 0.35
 
-fig, ax = plt.subplots(figsize=(10, 5))
-rects1 = ax.bar(x - width/2, disruption_rates, width, label='Disruption Rate (%)', color='#d62728', edgecolor='black', linewidth=1.2)
-rects2 = ax.bar(x + width/2, cancellation_rates, width, label='Cancellation Rate (%)', color='#1f77b4', edgecolor='black', linewidth=1.2)
+fig, ax = plt.subplots(figsize=(13, 6.5))
+rects1 = ax.bar(x - width/2, disruption_rates, width, label='Disruption Rate (%)',
+                color='#d62728', edgecolor='black', linewidth=1.5)
+rects2 = ax.bar(x + width/2, cancellation_rates, width, label='Cancellation Rate (%)',
+                color='#1f77b4', edgecolor='black', linewidth=1.5)
 
-ax.set_ylabel('Percentage (%)', fontsize=14, fontweight='bold')
-ax.set_title('Flight Disruption and Cancellation Rates across Global Aviation Regions', fontsize=14, fontweight='bold')
+ax.set_ylabel('Percentage (%)', fontsize=15, fontweight='bold')
+ax.set_title('Flight Disruption and Cancellation Rates across Global Aviation Regions',
+             fontsize=15, fontweight='bold', pad=14)
 ax.set_xticks(x)
-ax.set_xticklabels(regions, fontsize=12, fontweight='bold')
-ax.legend(loc='upper left', frameon=True, facecolor='white', framealpha=0.9)
-ax.set_ylim(0, 35)
+ax.set_xticklabels(regions, fontsize=14, fontweight='bold')
+ax.tick_params(axis='y', labelsize=13)
+ax.legend(loc='upper left', frameon=True, facecolor='white', framealpha=0.9,
+          fontsize=13, edgecolor='gray')
+ax.set_ylim(0, 36)
 ax.grid(axis='y', linestyle='--', alpha=0.5)
 
 for rect in rects1:
     height = rect.get_height()
     ax.annotate(f'{height:.1f}%',
                 xy=(rect.get_x() + rect.get_width() / 2, height),
-                xytext=(0, 3),
+                xytext=(0, 5),
                 textcoords="offset points",
-                ha='center', va='bottom', fontsize=10, fontweight='bold')
+                ha='center', va='bottom', fontsize=12, fontweight='bold', color='#8b0000')
 
 for rect in rects2:
     height = rect.get_height()
     ax.annotate(f'{height:.1f}%',
                 xy=(rect.get_x() + rect.get_width() / 2, height),
-                xytext=(0, 3),
+                xytext=(0, 5),
                 textcoords="offset points",
-                ha='center', va='bottom', fontsize=10, fontweight='bold')
+                ha='center', va='bottom', fontsize=12, fontweight='bold', color='#003f7f')
 
 plt.tight_layout()
 plt.savefig(f"{output_dir}/fig7_region_performance.pdf", dpi=300, bbox_inches='tight')

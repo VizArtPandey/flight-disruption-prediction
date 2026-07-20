@@ -16,3 +16,9 @@ __pycache__/
 .vscode/
 .idea/
 *.png
+
+# Large data files — run download_bts_real.py to regenerate
+data/
+*.parquet
+*.csv
+*.zip
