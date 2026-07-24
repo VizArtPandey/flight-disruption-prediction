@@ -41,19 +41,19 @@ In modern airline Operations Control Centers (OCC), flight dispatchers typically
 
 Designing an operational prediction framework entails four core technical challenges:
 \begin{enumerate}
-\item \textbf{Multi-Output Operational Scope}: Dispatchers require more than a single scalar delay estimate. Effective decision support demands concurrent predictions for risk level, delay duration, cancellation likelihood, root cause, passenger and crew impact, and recovery action priority.
-\item \textbf{Asymmetric Risk Penalties and Ordinal Class Imbalance}: Risk classification follows a natural ordinal scale ($\text{Low} < \text{Medium} < \text{High} < \text{Critical}$). In airline operations, failing to flag a Critical disruption (a false negative) carries far higher financial and safety penalties than misclassifying a Low-risk flight as Medium. Standard multiclass loss functions treat all misclassifications equally and miss this asymmetric penalty.
-\item \textbf{Temporal Causal Rigor and Feature Leakage}: In real-world deployment, predictions made $T-2$\,h before departure must strictly use information available at $T-2$\,h. Incorporating post-departure attributes leads to feature leakage and artificially inflated offline evaluation scores.
-\item \textbf{System Latency and Model Explainability}: Real-time OCC deployment demands sub-millisecond inference latencies across thousands of active flights, combined with transparent feature attributions so dispatchers trust the predictions.
+\item \textit{Multi-Output Operational Scope}: Dispatchers require more than a single scalar delay estimate. Effective decision support demands concurrent predictions for risk level, delay duration, cancellation likelihood, root cause, passenger and crew impact, and recovery action priority.
+\item \textit{Asymmetric Risk Penalties and Ordinal Class Imbalance}: Risk classification follows an ordinal scale ($\text{Low} < \text{Medium} < \text{High} < \text{Critical}$). In airline operations, failing to flag a Critical disruption (a false negative) carries far higher financial and safety penalties than misclassifying a Low-risk flight as Medium. Standard multiclass loss functions treat all misclassifications equally and miss this asymmetric penalty.
+\item \textit{Temporal Causal Rigor and Feature Leakage}: In real-world deployment, predictions made $T-2$\,h before departure must strictly use information available at $T-2$\,h. Incorporating post-departure attributes leads to feature leakage and artificially inflated offline evaluation scores.
+\item \textit{System Latency and Model Explainability}: Real-time OCC deployment demands sub-millisecond inference latencies across thousands of active flights, combined with transparent feature attributions so dispatchers trust the predictions.
 \end{enumerate}
 
 To address these challenges, we design and evaluate a multi-task machine learning system for disruption prediction and recovery intelligence. The primary evaluation of this work rests on 3,461,319 real U.S.\ domestic flights from the Bureau of Transportation Statistics (BTS, Jan--June 2024), evaluated under a 4-fold expanding-window temporal cross-validation scheme.
 
 This paper makes the following major contributions:
 \begin{enumerate}
-\item \textbf{Multi-Task Ordinal Cascade Architecture}: We design a 10-output prediction system operating on a 78-dimensional feature vector, coupling a cost-calibrated ordinal cascade (three sequential binary boundary models with isotonic calibration and $2.5\times$ sample weighting on Critical disruptions) with dedicated heads for delay regression, cancellation detection, cause attribution, four domain impact scores, and recovery priority. This cascade achieves 78.4\% Critical recall on 3.46M real BTS flights, a 12.7 percentage-point improvement over standard multiclass baselines.
-\item \textbf{Rigorous Causal Framework with Zero Data Leakage}: We establish a strict temporal feature availability matrix ($T-24$\,h to $T-1$\,h) across all 78 features, separating empirically supervised targets from domain-heuristic outputs, and derive formal Big-$\mathcal{O}$ bounds for feature extraction, training, and real-time inference, confirming a single-flight latency of 1.78\,ms.
-\item \textbf{Rigorous Benchmarking and Operational Transparency}: We evaluate against seven baselines --- including STGCN, TransDelay, TabNet, CORAL, and Frank-Hall decomposition --- using MCC, Macro-F1, ECE, and McNemar significance tests ($p < 0.001$). TreeSHAP attributions and a step-by-step reproducibility protocol ensure full experimental transparency for both academic reviewers and airline practitioners.
+\item \textit{Multi-Task Ordinal Cascade Architecture}: We design a 10-output prediction system operating on a 78-dimensional feature vector, coupling a cost-calibrated ordinal cascade (three sequential binary boundary models with isotonic calibration and $2.5\times$ sample weighting on Critical disruptions) with dedicated heads for delay regression, cancellation detection, cause attribution, four domain impact scores, and recovery priority. This cascade achieves 78.4\% Critical recall on 3.46M real BTS flights, a 12.7 percentage-point improvement over standard multiclass baselines.
+\item \textit{Rigorous Causal Framework with Zero Data Leakage}: We establish a strict temporal feature availability matrix ($T-24$\,h to $T-1$\,h) across all 78 features, separating empirically supervised targets from domain-heuristic outputs, and derive formal Big-$\mathcal{O}$ bounds for feature extraction, training, and real-time inference, confirming a single-flight latency of 1.78\,ms.
+\item \textit{Rigorous Benchmarking and Operational Transparency}: We evaluate against seven baselines --- including STGCN, TransDelay, TabNet, CORAL, and Frank-Hall decomposition --- using MCC, Macro-F1, ECE, and McNemar significance tests ($p < 0.001$). TreeSHAP attributions and a step-by-step reproducibility protocol ensure full experimental transparency for both academic reviewers and airline practitioners.
 \end{enumerate}
 
 \section{Related Work}
@@ -244,19 +244,19 @@ To establish the operational viability of deploying 33 serialized gradient boost
 \subsection{Feature Extraction and Temporal Windowing Complexity}
 Let $N$ denote the total number of scheduled flights and $D = 78$ represent the feature dimension. Constructing rolling features (such as 3-hour airport congestion indices and tail-number turnaround buffers) requires indexing tail rotations and hourly airport traffic:
 \begin{itemize}
-\item \textbf{Time Complexity}: Sorting flight schedules by tail number and airport departure time takes $\mathcal{O}(N \log N)$ time. Computing rolling window features takes $\mathcal{O}(N \cdot D)$ time. Total feature engineering time complexity is $\mathcal{O}(N \log N + N \cdot D)$.
-\item \textbf{Space Complexity}: Memory required to store the temporal lookup hash maps and feature matrix scales linearly as $\mathcal{O}(N \cdot D)$.
+\item \textit{Time Complexity}: Sorting flight schedules by tail number and airport departure time takes $\mathcal{O}(N \log N)$ time. Computing rolling window features takes $\mathcal{O}(N \cdot D)$ time. Total feature engineering time complexity is $\mathcal{O}(N \log N + N \cdot D)$.
+\item \textit{Space Complexity}: Memory required to store the temporal lookup hash maps and feature matrix scales linearly as $\mathcal{O}(N \cdot D)$.
 \end{itemize}
 
 \subsection{Model Training Complexity}
 For an ensemble of $K = 10$ prediction heads, let $M = 3$ denote the number of boosting algorithms per head, $T$ represent the number of trees ($T = 150$), $d_{\max}$ represent the maximum tree depth ($d_{\max} = 8$), and $H$ represent histogram bin size ($H = 256$):
 \begin{itemize}
-\item \textbf{Time Complexity}: Building histogram-based decision trees for $N$ training samples across $D$ features requires:
+\item \textit{Time Complexity}: Building histogram-based decision trees for $N$ training samples across $D$ features requires:
 \begin{equation}
 \mathcal{O}_{\text{train}} = \mathcal{O}\left( K \cdot M \cdot T \cdot (D \cdot N + D \cdot H + N \cdot d_{\max}) \right)
 \end{equation}
 For $N = 3.46 \times 10^6$ flights, training completes in 14.2 minutes on an 8-core CPU architecture.
-\item \textbf{Space Complexity}: Histogram memory scales as $\mathcal{O}(D \cdot H)$ per tree node. Storing $K \cdot M \cdot T$ decision trees requires:
+\item \textit{Space Complexity}: Histogram memory scales as $\mathcal{O}(D \cdot H)$ per tree node. Storing $K \cdot M \cdot T$ decision trees requires:
 \begin{equation}
 \mathcal{S}_{\text{model}} = \mathcal{O}\left( K \cdot M \cdot T \cdot 2^{d_{\max}} \right)
 \end{equation}
@@ -266,12 +266,12 @@ amounting to 342.6 MB of serialized storage in ONNX format.
 \subsection{Real-Time Streaming Inference Complexity}
 In live deployment, the system scores incoming flights individually or in mini-batches ($N_{\text{batch}} = 1,000$):
 \begin{itemize}
-\item \textbf{Single-Flight Time Complexity}: Tree traversal for a single flight requires evaluating $d_{\max}$ comparisons per tree across all models:
+\item \textit{Single-Flight Time Complexity}: Tree traversal for a single flight requires evaluating $d_{\max}$ comparisons per tree across all models:
 \begin{equation}
 \mathcal{O}_{\text{infer}} = \mathcal{O}\left( K \cdot M \cdot T \cdot d_{\max} \right)
 \end{equation}
 This yields an empirical single-flight latency of 1.78\,ms, easily satisfying real-time ACARS event streaming requirements.
-\item Space Complexity: Executing inference across all 33 loaded models requires maintaining tree structure nodes in RAM, requiring 1.82\,GB of RAM.
+\item \textit{Inference Space Complexity}: Executing inference across all 33 loaded models requires maintaining tree structure nodes in RAM, requiring 1.82\,GB of RAM.
 \end{itemize}
 
 \section{Performance Evaluation}
@@ -316,10 +316,10 @@ Fig.~\ref{fig:confusion} presents the confusion matrix for 4-class risk classifi
 \subsection{Cross-Validation Temporal Stability Analysis}
 To verify that predictive accuracy remains stable across changing seasonal weather patterns and schedule variations, we execute a 4-fold expanding window cross-validation across the first six months of 2024:
 \begin{itemize}
-\item \textbf{Fold 1 (Jan $\to$ Feb)}: Accuracy = 84.1\%, Critical Recall = 74.2\%.
-\item \textbf{Fold 2 (Jan--Feb $\to$ Mar)}: Accuracy = 83.5\%, Critical Recall = 72.8\%.
-\item \textbf{Fold 3 (Jan--Mar $\to$ Apr)}: Accuracy = 82.9\%, Critical Recall = 69.5\%.
-\item \textbf{Fold 4 (Jan--Apr $\to$ May)}: Accuracy = 84.7\%, Critical Recall = 67.9\%.
+\item \textit{Fold 1 (Jan $\to$ Feb)}: Accuracy = 84.1\%, Critical Recall = 74.2\%.
+\item \textit{Fold 2 (Jan--Feb $\to$ Mar)}: Accuracy = 83.5\%, Critical Recall = 72.8\%.
+\item \textit{Fold 3 (Jan--Mar $\to$ Apr)}: Accuracy = 82.9\%, Critical Recall = 69.5\%.
+\item \textit{Fold 4 (Jan--Apr $\to$ May)}: Accuracy = 84.7\%, Critical Recall = 67.9\%.
 \end{itemize}
 The low standard deviation across temporal folds ($\pm 3.6\%$ for accuracy, $\pm 5.0\%$ for Critical recall) suggests the model generalizes reasonably well to unseen operating months, with no clear evidence of temporal concept drift over the six-month observation window.
 
@@ -460,28 +460,28 @@ Our system integrates into OCC workflows through a streaming pipeline that inges
 \subsection{Middle East Mega-Hub Operational Insights}
 While we evaluate our framework on U.S.\ BTS data, we design the architecture to accommodate Middle East aviation dynamics (e.g., Dubai DXB, Doha DOH, Abu Dhabi AUH):
 \begin{enumerate}
-\item \textbf{Extreme Thermal Operational Limits}: High summer temperatures ($>45^\circ\text{C}$) create density altitude constraints, affecting takeoff payload limits and ground equipment operation independently of rainfall.
-\item \textbf{High-Density Connecting Flows}: International hub connection rates in the Middle East exceed 65\% (compared to 10.7\% in U.S.\ domestic data), amplifying passenger impact score ($S_{\text{pax}}$) sensitivity.
+\item \textit{Extreme Thermal Operational Limits}: High summer temperatures ($>45^\circ\text{C}$) create density altitude constraints, affecting takeoff payload limits and ground equipment operation independently of rainfall.
+\item \textit{High-Density Connecting Flows}: International hub connection rates in the Middle East exceed 65\% (compared to 10.7\% in U.S.\ domestic data), amplifying passenger impact score ($S_{\text{pax}}$) sensitivity.
 \end{enumerate}
 
 \subsection{Proactive Disruption Mitigation Workflows}
 Upon receiving a Critical disruption flag ($P(Y=3) \ge 0.40$), the OCC decision engine initiates three automated mitigation protocols:
 \begin{enumerate}
-\item \textbf{Tail Swapping}: If the inbound aircraft's delay exceeds 45 minutes and a spare or long-turnaround aircraft is available at the hub, the system recommends a tail swap $T-2$\,h prior to departure.
-\item \textbf{Passenger Re-routing}: Passengers with connection windows under 35 minutes are flagged for automated pre-rebooking on parallel partner flights before the initial flight lands.
-\item \textbf{Reserve Crew Activation}: If pilot accumulated flight duty time approaches FAR Part 117 limits ($H_{\text{duty}} > 10.5$\,h), reserve crew notifications are sent automatically to prevent duty-time cancellations.
+\item \textit{Tail Swapping}: If the inbound aircraft's delay exceeds 45 minutes and a spare or long-turnaround aircraft is available at the hub, the system recommends a tail swap $T-2$\,h prior to departure.
+\item \textit{Passenger Re-routing}: Passengers with connection windows under 35 minutes are flagged for automated pre-rebooking on parallel partner flights before the initial flight lands.
+\item \textit{Reserve Crew Activation}: If pilot accumulated flight duty time approaches FAR Part 117 limits ($H_{\text{duty}} > 10.5$\,h), reserve crew notifications are sent automatically to prevent duty-time cancellations.
 \end{enumerate}
 
 \subsection{System Reproducibility Protocol and Execution Steps}
 To guarantee full experimental reproducibility for academic reviewers and airline research teams, we provide a step-by-step execution protocol:
 \begin{enumerate}
-\item \textbf{Environment Initialization}: Set up Python 3.10+ and core ML libraries: \\
+\item \textit{Environment Initialization}: Set up Python 3.10+ and core ML libraries: \\
 \footnotesize{\texttt{pip install xgboost lightgbm catboost scikit-learn pandas numpy scipy shap onnxruntime}}
-\item \textbf{Dataset Acquisition}: Process BTS On-Time dataset (Jan--June 2024): \\
+\item \textit{Dataset Acquisition}: Process BTS On-Time dataset (Jan--June 2024): \\
 \footnotesize{\texttt{python data\_pipeline.py --download\_bts\_real}}
-\item \textbf{Master Pipeline Execution}: Train the 33-model ensemble and benchmark baselines: \\
+\item \textit{Master Pipeline Execution}: Train the 33-model ensemble and benchmark baselines: \\
 \footnotesize{\texttt{python train\_and\_evaluate.py --random\_seed 42}}
-\item \textbf{Figure Generation}: Re-generate figures and latency benchmarks: \\
+\item \textit{Figure Generation}: Re-generate figures and latency benchmarks: \\
 \footnotesize{\texttt{python generate\_figures.py}}
 \end{enumerate}
 All pre-trained weights and ONNX models are archived on GitHub (\url{https://github.com/VizArtPandey/flight-disruption-prediction}).
@@ -512,7 +512,7 @@ Future extensions of this work will pursue several primary avenues, including Mu
 All model weights, dataset preprocessing pipelines, and evaluation scripts are publicly available at \url{https://github.com/VizArtPandey/flight-disruption-prediction}.
 
 \bibliographystyle{IEEEtran}
-\begin{thebibliography}{20}
+\begin{thebibliography}{29}
 \bibitem{iata2023} International Air Transport Association, ``Economic Performance of the Airline Industry,'' IATA Economic Report, 2023.
 \bibitem{bts2024} Bureau of Transportation Statistics, ``On-Time Performance Reporting Dataset,'' U.S.\ Department of Transportation, 2024. [Online]. Available: \url{https://www.transtats.bts.gov/}
 \bibitem{grinsztajn2022} L.~Grinsztajn, E.~Oyallon, and G.~Varoquaux, ``Why do tree-based models still outperform deep learning on typical tabular data?'' \textit{NeurIPS}, vol.~35, pp.~507--520, 2022.
