@@ -1,6 +1,5 @@
-# Exclude document source & compilation files as requested
-*.pdf
-*.tex
+# Exclude temporary build artifacts
+# NOTE: .tex and .pdf are now tracked (paper source and compiled output)
 humanized_writing_guide_v2.md
 
 # Build artifacts and temp files
