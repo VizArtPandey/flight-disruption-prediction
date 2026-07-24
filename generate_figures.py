@@ -230,48 +230,74 @@ plt.savefig(f"{output_dir}/fig5_v4_v5_comparison.png", dpi=300, bbox_inches='tig
 plt.close()
 
 # ---------------------------------------------------------
-# Figure 6: Unified Multi-Task System Architecture
+# Figure 6: Component-Based System Architecture
 # ---------------------------------------------------------
-fig, ax = plt.subplots(figsize=(12, 5.8))
+fig, ax = plt.subplots(figsize=(13, 7.2))
 ax.axis('off')
 
-# Box 1: Telemetry Inputs
-ax.add_patch(plt.Rectangle((0.02, 0.12), 0.22, 0.76, facecolor='#e3f2fd', edgecolor='#1565c0', linewidth=2.2))
-ax.text(0.13, 0.82, "1. Live Data Telemetry\n(78 Input Features)", ha='center', va='center', fontsize=12, fontweight='bold', color='#0d47a1')
-ax.text(0.13, 0.48, "• Static Flight Schedule ($T-24h$)\n• Aircraft Rotation Buffers ($T-2h$)\n• Crew Duty Accumulated ($T-2h$)\n• NOAA METAR Weather ($T-1h$)\n• Airport Movements ($T-2h$)\n• Passenger Connection PNR",
-        ha='center', va='center', fontsize=10.5, color='#1a237e', linespacing=1.6)
+# Layer 1: Data Ingestion & Event Gateway (Top Box)
+ax.add_patch(plt.Rectangle((0.02, 0.68), 0.96, 0.24, facecolor='#e3f2fd', edgecolor='#1565c0', linewidth=2.0))
+ax.text(0.04, 0.86, "SUBSYSTEM 1: Live Telemetry & External Data Ingestion Gateway", fontsize=11, fontweight='bold', color='#0d47a1')
 
-# Arrow 1 -> 2
-ax.annotate('', xy=(0.26, 0.50), xytext=(0.24, 0.50),
-            arrowprops=dict(arrowstyle="->", lw=2.5, color='#1565c0'))
+# Sub-components in Layer 1
+ax.add_patch(plt.Rectangle((0.04, 0.71), 0.21, 0.12, facecolor='#ffffff', edgecolor='#90caf9', linewidth=1.2))
+ax.text(0.145, 0.77, "ACARS Telemetry Stream\n(VDL Mode 2 / Satellite)", ha='center', va='center', fontsize=9.5, color='#0d47a1')
 
-# Box 2: Causal Leakage Shield
-ax.add_patch(plt.Rectangle((0.265, 0.22), 0.17, 0.56, facecolor='#f3e5f5', edgecolor='#7b1fa2', linewidth=2.2))
-ax.text(0.35, 0.72, "2. Causal Shield", ha='center', va='center', fontsize=12, fontweight='bold', color='#4a148c')
-ax.text(0.35, 0.46, "• Zero-Leakage Matrix\n• Strict $STD$ Cutoffs\n• Isotonic Monotonicity\n  PAVA Alignment",
-        ha='center', va='center', fontsize=10.5, color='#4a148c', linespacing=1.6)
+ax.add_patch(plt.Rectangle((0.28, 0.71), 0.21, 0.12, facecolor='#ffffff', edgecolor='#90caf9', linewidth=1.2))
+ax.text(0.385, 0.77, "NOAA METAR / TAF\nWeather Ingestion", ha='center', va='center', fontsize=9.5, color='#0d47a1')
 
-# Arrow 2 -> 3
-ax.annotate('', xy=(0.455, 0.50), xytext=(0.435, 0.50),
-            arrowprops=dict(arrowstyle="->", lw=2.5, color='#7b1fa2'))
+ax.add_patch(plt.Rectangle((0.52, 0.71), 0.21, 0.12, facecolor='#ffffff', edgecolor='#90caf9', linewidth=1.2))
+ax.text(0.625, 0.77, "FAA SWIM / FIXM\nFlight Plans & Rotations", ha='center', va='center', fontsize=9.5, color='#0d47a1')
 
-# Box 3: Multi-Task ML Engine
-ax.add_patch(plt.Rectangle((0.46, 0.08), 0.28, 0.84, facecolor='#fff3e0', edgecolor='#e65100', linewidth=2.2))
-ax.text(0.60, 0.86, "3. Multi-Task ML Engine\n(10 Heads / 33 Models)", ha='center', va='center', fontsize=12, fontweight='bold', color='#e65100')
-ax.text(0.60, 0.46, "• Head 1: Cost-Calibrated Ordinal\n  Risk Cascade ($\gamma_3=2.5$ Weighted)\n• Head 2: Delay Minutes Regressor\n• Head 3: Cancellation Focal Head\n• Head 4: Disruption Cause (5 Class)\n• Heads 5-8: Domain Impact Scores\n  ($S_{pax}, S_{crew}, S_{acft}, S_{rev}$)\n• Head 9: Recovery Priority ($P_{rec}$)\n• Head 10: Disruption Probability",
-        ha='center', va='center', fontsize=10, color='#bf360c', linespacing=1.5)
+ax.add_patch(plt.Rectangle((0.76, 0.71), 0.20, 0.12, facecolor='#ffffff', edgecolor='#90caf9', linewidth=1.2))
+ax.text(0.86, 0.77, "Passenger PNR Manifest\n& CMS Duty Rosters", ha='center', va='center', fontsize=9.5, color='#0d47a1')
 
-# Arrow 3 -> 4
-ax.annotate('', xy=(0.76, 0.50), xytext=(0.74, 0.50),
-            arrowprops=dict(arrowstyle="->", lw=2.5, color='#e65100'))
+# Arrow Layer 1 -> Layer 2
+ax.annotate('', xy=(0.50, 0.64), xytext=(0.50, 0.68),
+            arrowprops=dict(arrowstyle="->", lw=2.2, color='#1565c0'))
+ax.text(0.51, 0.655, "Apache Kafka Streaming Data Bus", fontsize=9, color='#0d47a1', fontweight='bold')
 
-# Box 4: OCC Decision Engine
-ax.add_patch(plt.Rectangle((0.765, 0.12), 0.215, 0.76, facecolor='#e8f5e9', edgecolor='#2e7d32', linewidth=2.2))
-ax.text(0.87, 0.82, "4. OCC Decision Engine\n(Actionable Intelligence)", ha='center', va='center', fontsize=12, fontweight='bold', color='#1b5e20')
-ax.text(0.87, 0.48, "• Tail Swapping ($T-2h$)\n• Passenger Pre-Rebooking\n• Reserve Crew Callouts\n• TreeSHAP Transparency\n• Single-Flight <1.78 ms\n• Live Kafka Streaming",
-        ha='center', va='center', fontsize=10.5, color='#1b5e20', linespacing=1.6)
+# Layer 2: Feature Store & Causal Enforcement Subsystem
+ax.add_patch(plt.Rectangle((0.02, 0.36), 0.96, 0.26, facecolor='#f3e5f5', edgecolor='#7b1fa2', linewidth=2.0))
+ax.text(0.04, 0.57, "SUBSYSTEM 2: Feature Store & Causal Temporal Shield", fontsize=11, fontweight='bold', color='#4a148c')
 
-ax.set_title("Unified Multi-Task Machine Learning System Architecture", fontsize=15, fontweight='bold', pad=15)
+# Sub-components in Layer 2
+ax.add_patch(plt.Rectangle((0.04, 0.39), 0.28, 0.15, facecolor='#ffffff', edgecolor='#ce93d8', linewidth=1.2))
+ax.text(0.18, 0.465, "78-Dim Feature Vector Pipeline\n• Schedule ($T-24h$)\n• Rotation Buffers ($T-2h$)", ha='center', va='center', fontsize=9.5, color='#4a148c')
+
+ax.add_patch(plt.Rectangle((0.35, 0.39), 0.30, 0.15, facecolor='#ffffff', edgecolor='#ce93d8', linewidth=1.2))
+ax.text(0.50, 0.465, "Zero-Leakage Temporal Enforcement\n• Strict $STD$ Availability Cutoffs\n• Tail Rotation Tracking Engine", ha='center', va='center', fontsize=9.5, color='#4a148c')
+
+ax.add_patch(plt.Rectangle((0.68, 0.39), 0.28, 0.15, facecolor='#ffffff', edgecolor='#ce93d8', linewidth=1.2))
+ax.text(0.82, 0.465, "Isotonic PAVA Alignment\nEnforces Probability Monotonicity\n($\\tilde{p}_1 \\geq \\tilde{p}_2 \\geq \\tilde{p}_3$)", ha='center', va='center', fontsize=9.5, color='#4a148c')
+
+# Arrow Layer 2 -> Layer 3
+ax.annotate('', xy=(0.50, 0.32), xytext=(0.50, 0.36),
+            arrowprops=dict(arrowstyle="->", lw=2.2, color='#7b1fa2'))
+
+# Layer 3: Multi-Task Core Inference Engine (33 Models) & OCC Decision Layer (Bottom Half Split)
+# Container Left: Multi-Task ML Inference Engine
+ax.add_patch(plt.Rectangle((0.02, 0.02), 0.60, 0.29, facecolor='#fff3e0', edgecolor='#e65100', linewidth=2.0))
+ax.text(0.04, 0.265, "SUBSYSTEM 3: Multi-Task ML Engine (33 Models / 10 Heads)", fontsize=11, fontweight='bold', color='#e65100')
+
+ax.add_patch(plt.Rectangle((0.04, 0.04), 0.27, 0.19, facecolor='#ffffff', edgecolor='#ffcc80', linewidth=1.2))
+ax.text(0.175, 0.135, "Ordinal Risk Cascade\n(18 Serialized Models)\n3 Boundaries $\\times$ 3 GBDTs\n+ Isotonic Calibrators", ha='center', va='center', fontsize=9, color='#bf360c')
+
+ax.add_patch(plt.Rectangle((0.33, 0.04), 0.27, 0.19, facecolor='#ffffff', edgecolor='#ffcc80', linewidth=1.2))
+ax.text(0.465, 0.135, "Supervised & Utility Heads\n(15 Serialized Models)\nDelay, Cancel, Cause,\n$S_{pax}, S_{crew}, S_{acft}, S_{rev}, P_{rec}$", ha='center', va='center', fontsize=9, color='#bf360c')
+
+# Arrow Layer 3 Left -> Layer 3 Right
+ax.annotate('', xy=(0.64, 0.16), xytext=(0.62, 0.16),
+            arrowprops=dict(arrowstyle="->", lw=2.2, color='#e65100'))
+
+# Container Right: OCC Decision Support & Dispatch Gateway
+ax.add_patch(plt.Rectangle((0.64, 0.02), 0.34, 0.29, facecolor='#e8f5e9', edgecolor='#2e7d32', linewidth=2.0))
+ax.text(0.66, 0.265, "SUBSYSTEM 4: OCC Decision Engine", fontsize=11, fontweight='bold', color='#1b5e20')
+
+ax.add_patch(plt.Rectangle((0.66, 0.04), 0.30, 0.19, facecolor='#ffffff', edgecolor='#a5d6a7', linewidth=1.2))
+ax.text(0.81, 0.135, "Actionable Dispatcher Interface\n• Tail Swaps ($T-2h$)\n• Pax Pre-Rebooking\n• TreeSHAP Transparency\n• Latency: 1.78 ms / flight", ha='center', va='center', fontsize=9, color='#1b5e20')
+
+ax.set_title("System Component Architecture: Integrated Multi-Task Disruption Prediction Framework", fontsize=14, fontweight='bold', pad=12)
 
 plt.tight_layout()
 plt.savefig(f"{output_dir}/fig6_architecture.pdf", dpi=300, bbox_inches='tight')
