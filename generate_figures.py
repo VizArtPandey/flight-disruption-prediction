@@ -257,8 +257,8 @@ ax.annotate('', xy=(0.455, 0.50), xytext=(0.435, 0.50),
 
 # Box 3: Multi-Task ML Engine
 ax.add_patch(plt.Rectangle((0.46, 0.08), 0.28, 0.84, facecolor='#fff3e0', edgecolor='#e65100', linewidth=2.2))
-ax.text(0.60, 0.86, "3. Multi-Task ML Engine\n(11 Heads / 48 Ensembles)", ha='center', va='center', fontsize=12, fontweight='bold', color='#e65100')
-ax.text(0.60, 0.46, "• Head 1: Cost-Calibrated Ordinal\n  Risk Cascade ($\gamma_3=2.5$ Weighted)\n• Head 2: Delay Minutes Regressor\n• Head 3: Cancellation Focal Head\n• Head 4: Disruption Cause (5 Class)\n• Heads 5-8: Domain Impact Scores\n  ($S_{pax}, S_{crew}, S_{acft}, S_{rev}$)\n• Head 9: Recovery Priority ($P_{rec}$)",
+ax.text(0.60, 0.86, "3. Multi-Task ML Engine\n(10 Heads / 33 Models)", ha='center', va='center', fontsize=12, fontweight='bold', color='#e65100')
+ax.text(0.60, 0.46, "• Head 1: Cost-Calibrated Ordinal\n  Risk Cascade ($\gamma_3=2.5$ Weighted)\n• Head 2: Delay Minutes Regressor\n• Head 3: Cancellation Focal Head\n• Head 4: Disruption Cause (5 Class)\n• Heads 5-8: Domain Impact Scores\n  ($S_{pax}, S_{crew}, S_{acft}, S_{rev}$)\n• Head 9: Recovery Priority ($P_{rec}$)\n• Head 10: Disruption Probability",
         ha='center', va='center', fontsize=10, color='#bf360c', linespacing=1.5)
 
 # Arrow 3 -> 4

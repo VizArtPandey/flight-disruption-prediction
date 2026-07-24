@@ -103,7 +103,10 @@ P(Y = k \mid X) = \tilde{p}_k(X) - \tilde{p}_{k+1}(X) \quad (\text{with } \tilde
 \subsection{Multi-Task Loss Formulation}
 The multi-head objective function optimizes a weighted combination of task-specific losses across all prediction heads:
 \begin{equation}
-\mathcal{L}_{\text{total}} = \lambda_{\text{risk}} \mathcal{L}_{\text{risk}} + \lambda_{\text{delay}} \mathcal{L}_{\text{delay}} + \lambda_{\text{cancel}} \mathcal{L}_{\text{cancel}} + \lambda_{\text{cause}} \mathcal{L}_{\text{cause}}
+\begin{aligned}
+\mathcal{L}_{\text{total}} = \; & \lambda_{\text{risk}} \mathcal{L}_{\text{risk}} + \lambda_{\text{delay}} \mathcal{L}_{\text{delay}} \\
+& + \lambda_{\text{cancel}} \mathcal{L}_{\text{cancel}} + \lambda_{\text{cause}} \mathcal{L}_{\text{cause}}
+\end{aligned}
 \end{equation}
 where $\lambda_{\text{risk}}, \lambda_{\text{delay}}, \lambda_{\text{cancel}}, \lambda_{\text{cause}}$ are task weighting scalars; $\mathcal{L}_{\text{risk}}$ is cumulative binary cross-entropy, $\mathcal{L}_{\text{delay}}$ is Huber regression loss, $\mathcal{L}_{\text{cancel}}$ is focal loss, and $\mathcal{L}_{\text{cause}}$ is multi-class cross-entropy.
 
@@ -142,25 +145,40 @@ Supervised prediction targets use empirical ground truth from BTS records:
 
 Operational heuristic targets are calculated using domain-informed rules derived from airline operations practice. These formulations are not externally validated against ground-truth operational records; they serve as structured approximations intended to rank-order flights by operational urgency, and their coefficients should be calibrated against actual airline data in production deployment. Impact scores range over $[0, 10]$ and recovery priority over $[1, 5]$:
 \begin{equation}
-S_{\text{pax}} = \min\left(10, \; 2.0 \log_{10}(N_{\text{pax}}) + 5.0 \frac{N_{\text{connect}}}{N_{\text{pax}}} + 3.0 \cdot \mathbb{I}(t_{\text{conn}} < 45)\right)
+\begin{aligned}
+S_{\text{pax}} = \min \Bigl( 10, \; & 2.0 \log_{10}(N_{\text{pax}}) + 5.0 \frac{N_{\text{connect}}}{N_{\text{pax}}} \\
+& + 3.0 \cdot \mathbb{I}(t_{\text{conn}} < 45) \Bigr)
+\end{aligned}
 \end{equation}
 where $N_{\text{pax}}$ is the total boarded passenger count, $N_{\text{connect}}$ is the number of connecting passengers, and $t_{\text{conn}}$ is the minimum connecting window in minutes.
 \begin{equation}
-S_{\text{crew}} = \min\left(10, \; 10.0 \frac{H_{\text{duty}}}{\text{FAR117\_Limit}} + 2.0 \cdot \mathbb{I}(H_{\text{buf}} < 60)\right)
+\begin{aligned}
+S_{\text{crew}} = \min \Bigl( 10, \; & 10.0 \frac{H_{\text{duty}}}{\text{FAR117\_Limit}} \\
+& + 2.0 \cdot \mathbb{I}(H_{\text{buf}} < 60) \Bigr)
+\end{aligned}
 \end{equation}
 where $H_{\text{duty}}$ is accumulated crew flight duty hours, $\text{FAR117\_Limit}$ is the regulatory maximum (typically 9--13\,h), and $H_{\text{buf}}$ is the remaining duty-time buffer in minutes.
 \begin{equation}
-S_{\text{acft}} = \min\left(10, \; 8.0 \frac{\text{Hours}_{\text{maint}}}{500} + 4.0 \cdot \mathbb{I}(t_{\text{turn}} < 30)\right)
+\begin{aligned}
+S_{\text{acft}} = \min \Bigl( 10, \; & 8.0 \frac{\text{Hours}_{\text{maint}}}{500} \\
+& + 4.0 \cdot \mathbb{I}(t_{\text{turn}} < 30) \Bigr)
+\end{aligned}
 \end{equation}
 where $\text{Hours}_{\text{maint}}$ is airframe hours since last maintenance check and $t_{\text{turn}}$ is scheduled ground turnaround time in minutes.
 \begin{equation}
-S_{\text{rev}} = \min\left(10, \; 0.002 \cdot D_{\text{miles}} + 0.03 \cdot N_{\text{seats}} + 0.4 \cdot S_{\text{pax}}\right)
+\begin{aligned}
+S_{\text{rev}} = \min \Bigl( 10, \; & 0.002 \cdot D_{\text{miles}} + 0.03 \cdot N_{\text{seats}} \\
+& + 0.4 \cdot S_{\text{pax}} \Bigr)
+\end{aligned}
 \end{equation}
 where $D_{\text{miles}}$ is the great-circle route distance and $N_{\text{seats}}$ is aircraft seating capacity.
 
 Recovery priority integrates $Y_{\text{risk}}$ with the three impact scores. To ensure commensurability, we normalize the ordinal risk to the same $[0, 10]$ range as the impact scores by defining $\tilde{Y}_{\text{risk}} = Y_{\text{risk}} \times (10/3)$. The recovery priority is then:
 \begin{equation}
-P_{\text{rec}} = \left\lceil \text{clip}\left(0.40\, \tilde{Y}_{\text{risk}} + 0.25\, S_{\text{pax}} + 0.20\, S_{\text{crew}} + 0.15\, S_{\text{rev}},\; 1,\; 5\right) \right\rceil
+\begin{aligned}
+P_{\text{rec}} = \Bigl\lceil \text{clip} \Bigl( & 0.40\, \tilde{Y}_{\text{risk}} + 0.25\, S_{\text{pax}} \\
+& + 0.20\, S_{\text{crew}} + 0.15\, S_{\text{rev}},\; 1,\; 5 \Bigr) \Bigr\rceil
+\end{aligned}
 \end{equation}
 where $\tilde{Y}_{\text{risk}} = Y_{\text{risk}} \times (10/3) \in [0, 10]$ normalizes the ordinal class to a commensurable scale, so that the maximum contribution of each term becomes: risk 0.40 $\times$ 10 = 4.0, passenger impact 0.25 $\times$ 10 = 2.5, crew impact 0.20 $\times$ 10 = 2.0, and revenue impact 0.15 $\times$ 10 = 1.5.
 
@@ -253,7 +271,10 @@ For an ensemble of $K = 10$ prediction heads, let $M = 3$ denote the number of b
 \begin{itemize}
 \item \textit{Time Complexity}: Building histogram-based decision trees for $N$ training samples across $D$ features requires:
 \begin{equation}
-\mathcal{O}_{\text{train}} = \mathcal{O}\left( K \cdot M \cdot T \cdot (D \cdot N + D \cdot H + N \cdot d_{\max}) \right)
+\begin{aligned}
+\mathcal{O}_{\text{train}} = \mathcal{O} \Bigl( & K \cdot M \cdot T \cdot (D \cdot N \\
+& + D \cdot H + N \cdot d_{\max}) \Bigr)
+\end{aligned}
 \end{equation}
 For $N = 3.46 \times 10^6$ flights, training completes in 14.2 minutes on an 8-core CPU architecture.
 \item \textit{Space Complexity}: Histogram memory scales as $\mathcal{O}(D \cdot H)$ per tree node. Storing $K \cdot M \cdot T$ decision trees requires:
