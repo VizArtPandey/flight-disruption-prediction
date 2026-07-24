@@ -1,0 +1,212 @@
+{
+  "dataset": {
+    "all_rows": 3461319,
+    "modeling_sample_rows": 300000,
+    "train_rows_jan_apr": 200000,
+    "calibration_rows_may": 50000,
+    "test_rows_june": 50000,
+    "risk_counts": [
+      2672408,
+      473434,
+      158334,
+      157143
+    ]
+  },
+  "cascade": {
+    "thresholds_tuned_on_may": [
+      0.24724602203182375,
+      0.08758834777557245,
+      0.05064231871748593
+    ],
+    "accuracy": 0.15742,
+    "balanced_accuracy": 0.2787322268552015,
+    "macro_f1": 0.11406284463187302,
+    "mcc": 0.0543028771915621,
+    "critical_precision": 0.05486389012400573,
+    "critical_recall": 0.8908945046129162,
+    "high_critical_recall": 0.9344356854451067,
+    "disruption_brier": 0.1829660973447331,
+    "confidence_intervals": {
+      "accuracy": [
+        0.15421100000000001,
+        0.1605925
+      ],
+      "balanced_accuracy": [
+        0.27471201993810535,
+        0.28277798083247957
+      ],
+      "macro_f1": [
+        0.1104659734501524,
+        0.1175574454069333
+      ],
+      "mcc": [
+        0.04965794421363822,
+        0.05897472897672056
+      ],
+      "critical_precision": [
+        0.052637666556057554,
+        0.05699832460750655
+      ],
+      "critical_recall": [
+        0.8802816584526444,
+        0.9023885907813696
+      ],
+      "high_critical_recall": [
+        0.928053710753772,
+        0.9415907568004608
+      ],
+      "disruption_brier": [
+        0.18114010634204575,
+        0.18477905811118323
+      ]
+    }
+  },
+  "comparators": {
+    "majority_class": {
+      "accuracy": 0.73814,
+      "balanced_accuracy": 0.25,
+      "macro_f1": 0.21233617545191988,
+      "mcc": 0.0,
+      "critical_precision": 0.0,
+      "critical_recall": 0.0,
+      "high_critical_recall": 0.0
+    },
+    "multiclass_hgb": {
+      "accuracy": 0.738,
+      "balanced_accuracy": 0.25028902072064246,
+      "macro_f1": 0.21310358933231452,
+      "mcc": 0.011084177189919872,
+      "critical_precision": 0.125,
+      "critical_recall": 0.0008022462896109105,
+      "high_critical_recall": 0.0003845414343395501
+    },
+    "ordinal_weighted_calibrated_tuned": {
+      "accuracy": 0.16292,
+      "balanced_accuracy": 0.2795808033596822,
+      "macro_f1": 0.117708242985929,
+      "mcc": 0.05410375269197084,
+      "critical_precision": 0.055111961915317,
+      "critical_recall": 0.8776574408343362,
+      "high_critical_recall": 0.927321668909825,
+      "disruption_brier": 0.18296610234173197
+    },
+    "ordinal_unweighted_calibrated_fixed_0_5": {
+      "accuracy": 0.73326,
+      "balanced_accuracy": 0.25753672337825445,
+      "macro_f1": 0.23201821151501759,
+      "mcc": 0.062314705634855645,
+      "critical_precision": 0.0,
+      "critical_recall": 0.0,
+      "high_critical_recall": 0.0,
+      "disruption_brier": 0.1829660973447331
+    }
+  },
+  "paired_difference_unweighted_vs_weighted": {
+    "balanced_accuracy": {
+      "estimate": -0.0008485765044807247,
+      "ci": [
+        -0.003430824029062024,
+        0.001956724729794496
+      ]
+    },
+    "macro_f1": {
+      "estimate": -0.003645398354055973,
+      "ci": [
+        -0.005459435792822331,
+        -0.001676036671349747
+      ]
+    },
+    "mcc": {
+      "estimate": 0.00019912449959125916,
+      "ci": [
+        -0.0017941972501662458,
+        0.0025826955188190874
+      ]
+    },
+    "critical_recall": {
+      "estimate": 0.013237063778580027,
+      "ci": [
+        0.004988225115615006,
+        0.02126429893377801
+      ]
+    }
+  },
+  "permutation_importance": [
+    {
+      "feature": "Departure time sine",
+      "mcc_drop_mean": 0.029585994551347267,
+      "mcc_drop_sd": 0.0016022642184025054
+    },
+    {
+      "feature": "Airline prior",
+      "mcc_drop_mean": 0.014803885197824463,
+      "mcc_drop_sd": 0.0008747871044023494
+    },
+    {
+      "feature": "Route prior",
+      "mcc_drop_mean": 0.011374577784687862,
+      "mcc_drop_sd": 0.002139445164788258
+    },
+    {
+      "feature": "Scheduled elapsed time",
+      "mcc_drop_mean": 0.0034558478116884297,
+      "mcc_drop_sd": 0.000873851921163306
+    },
+    {
+      "feature": "Origin prior",
+      "mcc_drop_mean": 0.0028885106125041637,
+      "mcc_drop_sd": 0.001197222103170838
+    },
+    {
+      "feature": "Destination prior",
+      "mcc_drop_mean": 0.001601025048341065,
+      "mcc_drop_sd": 0.0008095349470672165
+    },
+    {
+      "feature": "Departure time cosine",
+      "mcc_drop_mean": 0.0007736967064140357,
+      "mcc_drop_sd": 0.0008158656094414751
+    },
+    {
+      "feature": "Month sine",
+      "mcc_drop_mean": 0.0,
+      "mcc_drop_sd": 0.0
+    },
+    {
+      "feature": "Month cosine",
+      "mcc_drop_mean": 0.0,
+      "mcc_drop_sd": 0.0
+    },
+    {
+      "feature": "Distance",
+      "mcc_drop_mean": -0.00012415431808901755,
+      "mcc_drop_sd": 0.0008378640186833628
+    },
+    {
+      "feature": "Day-of-week cosine",
+      "mcc_drop_mean": -0.001074566939394167,
+      "mcc_drop_sd": 0.0012190521303858874
+    },
+    {
+      "feature": "Day-of-week sine",
+      "mcc_drop_mean": -0.0014260274622377334,
+      "mcc_drop_sd": 0.0008606586312998209
+    }
+  ],
+  "imputation_values_fit_on_january_april": {
+    "Distance": 696.0,
+    "CRSElapsedTime": 133.0
+  },
+  "runtime": {
+    "platform": "macOS-26.5.2-arm64-arm-64bit",
+    "processor": "arm",
+    "cascade_fit_calibrate_tune_seconds": 8.276989666,
+    "june_50000_inference_seconds_median": 0.1709245829999979,
+    "june_50000_inference_seconds_p95": 0.31685503109999824,
+    "microseconds_per_flight_median": 3.418491659999958,
+    "serialized_cascade_bytes": 1297107,
+    "peak_process_rss_raw": 768819200
+  },
+  "elapsed_seconds": 70.15736320799999,
+  "feature_count": 12
+}

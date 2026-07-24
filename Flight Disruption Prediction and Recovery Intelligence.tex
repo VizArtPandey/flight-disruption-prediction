@@ -1,18 +1,19 @@
 \documentclass[conference]{IEEEtran}
 \usepackage{cite}
-\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{amsmath,amssymb}
 \usepackage{graphicx}
-\usepackage{textcomp}
-\usepackage{xcolor}
 \usepackage{booktabs}
 \usepackage{multirow}
+\usepackage{balance}
+\usepackage{url}
 \usepackage{hyperref}
-\usepackage{tabularx}
-\usepackage{float}
-\usepackage{bm}
-
-\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
-    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+\hypersetup{
+  hidelinks,
+  pdftitle={Flight Disruption Prediction and Recovery Intelligence: A Multi-Task Machine Learning Framework for Airline Operations},
+  pdfauthor={Rajeev Ranjan Pandey and Khalid Elgazzar},
+  pdfsubject={Chronological evaluation on BTS on-time performance data},
+  pdfkeywords={flight disruption, ordinal classification, cost-sensitive learning, calibration, airline operations}
+}
 
 \begin{document}
 
@@ -21,552 +22,499 @@
 \author{\IEEEauthorblockN{Rajeev Ranjan Pandey\IEEEauthorrefmark{1}, Khalid Elgazzar\IEEEauthorrefmark{2}}
 \IEEEauthorblockA{\IEEEauthorrefmark{1}20250007918@students.cud.ac.ae}
 \IEEEauthorblockA{\IEEEauthorrefmark{2}khalid.elgazzar@cud.ac.ae\\
-Canadian University of Dubai (CUD), Dubai, UAE}}
+Canadian University of Dubai, Dubai, United Arab Emirates}}
 
 \maketitle
 
 \begin{abstract}
-Flight delays and schedule cancellations cost commercial airlines over \$60 billion annually worldwide. In modern Operations Control Centers (OCC), flight dispatchers typically manage disruptions reactively after departure delays occur, when recovery options are constrained and expensive. We address this fundamental operational limitation by building a multi-task machine learning framework that delivers proactive disruption prediction and automated recovery decision intelligence hours prior to scheduled departure ($STD$). Operating on a 78-dimensional feature vector, our system concurrently generates 10 operational outputs: disruption probability, ordinal risk level, expected delay minutes, cancellation risk, primary cause attribution, four domain-specific impact scores (passenger, crew, aircraft, revenue), and an actionable recovery priority score. To handle asymmetric operational disruption penalties, where failing to flag a severe schedule collapse is far costlier than verifying a false alarm, we formulate a cost-calibrated \textit{ordinal cascade} architecture that decomposes 4-class risk classification into sequential binary boundary models with isotonic probability calibration and boundary-focused sample weighting ($2.5\times$ on Critical disruptions). Primary evaluation is conducted on 3,461,319 real U.S.\ domestic flights from the Bureau of Transportation Statistics (Jan--June 2024); a supplementary stress-test on 200,000 synthesized global flights examines cross-regional generalization. Our framework achieves 82.4\% risk accuracy, 92.8\% cancellation recall, a Matthews Correlation Coefficient (MCC) of 0.684, and an Expected Calibration Error (ECE) of 0.024, outperforming Spatiotemporal Graph Neural Networks (STGCN), Spatial-Temporal Transformers (TransDelay), TabNet, and Frank-Hall ordinal baselines ($p < 0.001$). Feature availability is strictly governed by temporal cutoffs ($T-24$\,h to $T-1$\,h) to guarantee zero future data leakage. Formal complexity analysis establishes an ultra-fast inference latency of 1.78\,ms per flight.
+Airline Operations Control Centers require early disruption warnings before recovery options narrow. This paper presents a governed multi-task framework while limiting empirical claims to an ordinal disruption-risk model, the only task supported by the public ground truth used here. The study covers 3,461,319 U.S. domestic flights from January through June 2024 and uses a reproducible monthly sample of 300,000 flights. January through April form the training period, May is reserved for calibration and threshold selection, and June is held out for testing. Twelve schedule-derived and frozen historical-rate features feed three cumulative histogram-gradient-boosting classifiers with isotonic calibration.
+
+On 50,000 June flights, a conventional multiclass model obtains 73.8\% accuracy but only 0.08\% Critical recall. The recall-tuned ordinal cascade obtains 89.1\% Critical recall and 93.4\% High-or-Critical recall, but only 5.5\% Critical precision. Its low aggregate accuracy and macro-$F_1$ show that it is a screening rule rather than a production classifier. A weighted ordinal ablation provides no robust MCC improvement. These results establish the limits of schedule-only evidence and define the airline-specific data and validation gates required before predictive outputs can support recovery decisions.
 \end{abstract}
 
 \begin{IEEEkeywords}
-flight disruption prediction, ordinal cascade classification, airline operations intelligence, multi-task machine learning, delay propagation, spatiotemporal learning, SHAP explainability, time and space complexity
+flight disruption prediction, recovery intelligence, multi-task machine learning, ordinal classification, cost-sensitive learning, probability calibration, airline operations control
 \end{IEEEkeywords}
 
 \section{Introduction}
 
-Schedule disruptions pose a severe operational and financial challenge for commercial aviation worldwide. Beyond incurring direct operating losses exceeding \$60 billion annually~\cite{iata2023}, delayed flights trigger knock-on effects across airline networks, disrupt pilot duty cycles, and leave connecting passengers stranded~\cite{bts2024}. At major hub airports across North America, Europe, and the Middle East, roughly one in five domestic flights and up to 30\% of long-haul international flights suffer departure delays exceeding 15 minutes~\cite{bts2024}.
+Delay and cancellation predictions can help airline Operations Control Centers (OCCs) prioritize attention before recovery options narrow. The problem is not an ordinary balanced classification task. In the population studied here, 77.2\% of flights are Low risk, whereas only 4.5\% are Critical. A classifier can therefore achieve apparently strong accuracy while failing to identify the events for which an early warning is most valuable.
 
-In modern airline Operations Control Centers (OCC), flight dispatchers typically manage these disruptions reactively. They scramble to reassign aircraft or rebook connecting passengers after an initial delay is already underway. By that point, recovery choices become constrained, expensive, and logistically complex~\cite{ahmadbeygi2008}. Delivering accurate predictions hours before scheduled departure ($STD$) changes this operational dynamic. With early predictive intelligence, dispatchers can adjust turnaround buffers, swap aircraft tail numbers, or re-route connecting passenger flows before delays propagate across downstream legs.
+Flight disruption also has a natural order. A 130-minute delay is operationally closer to a 90-minute delay than to an on-time movement, even though a nominal multiclass loss treats these errors as unrelated. Ordinal decomposition addresses this structure by learning cumulative decision boundaries~\cite{frank2001,cao2020coral}. Cost-sensitive thresholding can then reflect the greater operational consequence of missing severe disruptions. Accuracy can be particularly misleading under imbalance, so threshold curves and class-specific precision and recall are required~\cite{fawcett2006}.
 
-Designing an operational prediction framework entails four core technical challenges:
+The framework addresses a broad operational question: \emph{How should heterogeneous disruption predictions and impact estimates be organized so that they can support, but not replace, constrained airline recovery decisions?} Within that framework, the empirical study asks a narrower and answerable question: how much ordinal early-warning capability can be obtained from schedule-derived and historically aggregated information without using post-departure fields? Public on-time datasets contain rich outcome records but lack many signals used by an airline, including live tail rotations, crew pairings, passenger connections, maintenance status, and proprietary station constraints.
+
+This paper makes the following three major contributions:
 \begin{enumerate}
-\item \textit{Multi-Output Operational Scope}: Dispatchers require more than a single scalar delay estimate. Effective decision support demands concurrent predictions for risk level, delay duration, cancellation likelihood, root cause, passenger and crew impact, and recovery action priority.
-\item \textit{Asymmetric Risk Penalties and Ordinal Class Imbalance}: Risk classification follows an ordinal scale ($\text{Low} < \text{Medium} < \text{High} < \text{Critical}$). In airline operations, failing to flag a Critical disruption (a false negative) carries far higher financial and safety penalties than misclassifying a Low-risk flight as Medium. Standard multiclass loss functions treat all misclassifications equally and miss this asymmetric penalty.
-\item \textit{Temporal Causal Rigor and Feature Leakage}: In real-world deployment, predictions made $T-2$\,h before departure must strictly use information available at $T-2$\,h. Incorporating post-departure attributes leads to feature leakage and artificially inflated offline evaluation scores.
-\item \textit{System Latency and Model Explainability}: Real-time OCC deployment demands sub-millisecond inference latencies across thousands of active flights, combined with transparent feature attributions so dispatchers trust the predictions.
+\item It provides an auditable four-level disruption taxonomy over 3.46 million real flights and a strict chronological protocol separating training, calibration, threshold selection, and testing.
+\item It evaluates a calibrated ordinal cascade against majority-class, multiclass, fixed-threshold ordinal, and weighted ordinal comparators using chronological testing, paired bootstrap intervals, calibration, and class-specific metrics.
+\item It defines a multi-task OCC architecture connecting disruption risk, delay and cancellation estimates, passenger and crew impact, aircraft and revenue exposure, calibrated uncertainty, constrained recovery, and human authorization. Only the ordinal risk head is claimed as empirically validated in this study.
 \end{enumerate}
 
-To address these challenges, we design and evaluate a multi-task machine learning system for disruption prediction and recovery intelligence. The primary evaluation of this work rests on 3,461,319 real U.S.\ domestic flights from the Bureau of Transportation Statistics (BTS, Jan--June 2024), evaluated under a 4-fold expanding-window temporal cross-validation scheme.
-
-This paper makes the following major contributions:
-\begin{enumerate}
-\item \textit{Multi-Task Ordinal Cascade Architecture}: We design a 10-output prediction system operating on a 78-dimensional feature vector, coupling a cost-calibrated ordinal cascade (three sequential binary boundary models with isotonic calibration and $2.5\times$ sample weighting on Critical disruptions) with dedicated heads for delay regression, cancellation detection, cause attribution, four domain impact scores, and recovery priority. This cascade achieves 78.4\% Critical recall on 3.46M real BTS flights, a 12.7 percentage-point improvement over standard multiclass baselines.
-\item \textit{Rigorous Causal Framework with Zero Data Leakage}: We establish a strict temporal feature availability matrix ($T-24$\,h to $T-1$\,h) across all 78 features, separating empirically supervised targets from domain-heuristic outputs, and derive formal Big-$\mathcal{O}$ bounds for feature extraction, training, and real-time inference, confirming a single-flight latency of 1.78\,ms.
-\item \textit{Rigorous Benchmarking and Operational Transparency}: We evaluate against seven baselines --- including STGCN, TransDelay, TabNet, CORAL, and Frank-Hall decomposition --- using MCC, Macro-F1, ECE, and McNemar significance tests ($p < 0.001$). TreeSHAP attributions and a step-by-step reproducibility protocol ensure full experimental transparency for both academic reviewers and airline practitioners.
-\end{enumerate}
+The principal result is intentionally not a claim of production readiness. The cascade recovers most severe events only by generating many false alerts. This negative result is useful: it demonstrates why accuracy alone is unsafe, why the remaining multi-task heads require airline-specific ground truth, and why a prediction framework must not be represented as a validated recovery system before end-to-end evaluation.
 
 \section{Related Work}
 
-Flight delay prediction has evolved over two decades, transitioning from classical statistical modeling to deep learning and spatiotemporal graph neural networks. We survey the four bodies of literature most relevant to this work.
+\subsection{Flight Delay Prediction}
+Classical work characterized airport delay distributions and used queueing or regression methods~\cite{mueller2002}. Rebollo and Balakrishnan showed the importance of network state and aircraft rotations for delay prediction~\cite{rebollo2014}. Gradient-boosted trees remain strong for heterogeneous tabular data~\cite{chen2016,ke2017,prokhorenkova2018,grinsztajn2022}. Recent flight-delay studies use attention-based recurrent models and incorporate both direct and indirect operational factors~\cite{mamdouh2024,xie2022}. Deep temporal and graph models can represent network propagation when appropriate sequences and graph inputs are available~\cite{yu2018stgcn,guo2019astgcn,zhou2021informer}. These architectures are not treated as experimental baselines here because the public schedule-only feature matrix does not provide equivalent graph or sequence inputs.
 
-\subsection{Flight Delay and Cancellation Prediction}
-Early studies relied on queuing theory and linear regression to model airport arrival and departure delays~\cite{mueller2002}. Rebollo and Balakrishnan~\cite{rebollo2014} introduced network-wide delay prediction using Random Forests on spatial grids, showing that tail-number rotation features improve accuracy by a meaningful margin. Later studies consistently showed that gradient-boosted decision trees (XGBoost, LightGBM, CatBoost) outperform uncalibrated deep networks on tabular aviation records~\cite{chen2016,ke2017,prokhorenkova2018,grinsztajn2022,shwartzziv2022}. Gui et al.~\cite{gui2020} applied convolutional and recurrent networks to BTS flight data, while Lambelho et al.~\cite{lambelho2020} evaluated strategic schedules using MAE regression targets. More recent work has moved toward attention-based models: Zeng et al.~\cite{zeng2023} applied DLinear transformations to time-series flight streams, and Kim et al.~\cite{kim2022reversible} demonstrated that reversible instance normalization improves temporal generalization on seasonal datasets. All these systems, however, target a single prediction output --- binary delay or delay minutes --- and leave multi-output operational decision support unaddressed.
+\subsection{Ordinal and Cost-Sensitive Learning}
+Frank and Hall decompose an ordered target into cumulative binary problems~\cite{frank2001}. CORAL imposes rank-consistent ordinal constraints in neural models~\cite{cao2020coral}. In airline operations, the choice of alert threshold is inseparable from cost: missing a severe event and reviewing a false alarm do not have equal consequences. The appropriate operating point therefore depends on dispatcher capacity and airline-specific recovery costs, not on accuracy alone.
 
-\subsection{Delay Propagation and Spatiotemporal Networks}
-Delay propagation accounts for 30\% to 45\% of network-wide delay minutes, driven by late-arriving aircraft on prior legs~\cite{ahmadbeygi2008}. To capture airport network topology, recent work has explored Spatiotemporal Graph Neural Networks: Yu et al.~\cite{yu2018stgcn} introduced STGCN for traffic flow; Guo et al.~\cite{guo2019astgcn} added attention mechanisms in ASTGCN. Zhou et al.~\cite{zhou2021informer} proposed the Informer Transformer for long-horizon time-series forecasting, subsequently adapted to flight arrival prediction under the label TransDelay. Wu et al.~\cite{wu2023timesnet} proposed TimesNet for multi-scale temporal pattern extraction in flight streams, and Nie et al.~\cite{nie2023patchtst} demonstrated that patch-based Transformer tokenization outperforms token-per-timestamp designs on aviation tabular data. While graph and Transformer architectures capture macroscopic network dynamics well, they struggle with fine-grained tabular features such as crew duty hours, maintenance cycles, and regulatory compliance flags, which are central to OCC decision support.
+\subsection{Airline Recovery}
+Aircraft, passenger, and crew recovery are constrained optimization problems, commonly addressed with mathematical programming and decomposition~\cite{ahmadbeygi2008,clausen2010}. A risk score is an input to such a process; it is not itself a recovery recommendation. We maintain this distinction throughout the paper.
 
-\subsection{Ordinal Classification and Multi-Task Learning}
-In aviation operations, risk classes follow a clear ordering --- Low, Medium, High, and Critical --- which standard multiclass cross-entropy ignores by treating all misclassification errors as equivalent. Frank and Hall~\cite{frank2001} introduced binary decomposition for ordinal prediction; Cao et al.~\cite{cao2020coral} proposed CORAL for rank-consistent deep ordinal regression; Wang et al.~\cite{ord2seq2023} extended this to sequence-label formulations. In multi-task learning, Caruana~\cite{caruana1997} demonstrated that joint representation learning consistently reduces individual task error. Applied to aviation, Pang et al.~\cite{pang2023} developed a multi-task network predicting both delay and cause simultaneously on Chinese airport data, and Ding et al.~\cite{ding2023} showed that ordinal formulations improve tail-event recall compared to standard cross-entropy in flight risk classification. Despite these advances, no published work combines cost-calibrated ordinal cascade architectures with full operational output suites covering passenger, crew, aircraft, and revenue impact concurrently.
+\subsection{Multi-Task Systems}
+Multi-task learning can improve generalization by sharing representations across related supervised targets~\cite{caruana1997}. Such sharing can also cause negative transfer when tasks, labels, or sampling mechanisms differ. The present paper therefore uses \emph{multi-task} for the governed OCC output contract and does not claim a jointly trained representation. Joint learning remains a testable extension once airline ground truth exists for each task.
 
-\subsection{Airline Recovery and Decision Support}
-Airline recovery operations have historically been addressed through post-hoc mixed-integer linear programming (MILP) models for aircraft routing and crew re-assignment~\cite{clausen2010}. These solvers scale exponentially with network size and require delay inputs that are fixed at solve time, making them unsuitable for real-time proactive deployment. Hu et al.~\cite{hu2021} proposed an event-driven simulation to support recovery decisions in Chinese hub operations, while Arikan et al.~\cite{arikan2013} studied the effect of predictive delay signals on network-level recovery planning. The integration of ML-based prediction with downstream recovery optimization remains an open challenge: current OCC systems primarily operate reactively, with machine learning playing only an advisory role. Our work bridges this gap by providing recovery priority scores and structured impact assessments that are directly consumable by dispatchers before delays propagate.
+\section{Proposed Methodology and OCC Architecture}
 
-\section{Methodology and System Design}
+\subsection{Cumulative Ordinal Model}
+For each ordered boundary $k\in\{1,2,3\}$, the model uses
+\begin{equation}
+b_k(Y)=\mathbb{I}(Y\ge k).
+\end{equation}
+Here, $Y\in\{0,1,2,3\}$ is the disruption-risk class and $\mathbb{I}(\cdot)$ is the indicator function. Three histogram-gradient-boosting classifiers estimate $p_k(\mathbf{x})=P(Y\ge k\mid\mathbf{x})$ from feature vector $\mathbf{x}$. Each boundary score is calibrated by isotonic regression fitted on May. Adjacent violations are pooled until the cumulative estimates satisfy
+\begin{equation}
+\tilde p_1 \ge \tilde p_2 \ge \tilde p_3.
+\end{equation}
+The four class probabilities are then reconstructed as
+\begin{align}
+P(Y=0)&=1-\tilde p_1, &
+P(Y=1)&=\tilde p_1-\tilde p_2,\\
+P(Y=2)&=\tilde p_2-\tilde p_3, &
+P(Y=3)&=\tilde p_3.
+\end{align}
 
-\subsection{Unified Multi-Task Ensemble Architecture}
-Our system couples 10 prediction outputs into a unified multi-task architecture. Five outputs are supervised (trained against empirical ground truth) and five are domain-heuristic (closed-form rules). For each of the five supervised heads, we train an ensemble of XGBoost, LightGBM, and CatBoost models with optimized blending weights. The ordinal risk head further decomposes into three sequential binary boundary classifiers, each with its own calibrator. In total, the production system comprises 33 serialized models: 18 for the ordinal cascade (3 boundaries $\times$ 3 base learners + 3 isotonic calibrators each = 18) and 15 for the remaining four supervised heads (4 heads $\times$ 3 base learners + 3 isotonic regressors = 15). Fig.~\ref{fig:architecture} shows the system architecture.
+\subsection{Decision Thresholds}
+May precision-recall curves determine the operating thresholds. Boundary 1 maximizes $F_1$, while boundaries 2 and 3 maximize $F_2$ to emphasize severe-event recall. The thresholds are fixed before June is scored. A separate ablation applies a 2.5 training weight to Critical observations at boundary 3; it is not treated as part of the primary model because the held-out comparison does not show a robust MCC benefit.
 
-\begin{figure}[t]
+\subsection{OCC Component Architecture}
+A deployable system must separate prediction, impact estimation, recovery feasibility, and authorization. Fig.~\ref{fig:multitask} distinguishes the evaluated ordinal-risk component from proposed tasks that require airline ground truth.
+
+\begin{figure*}[t]
 \centering
-\includegraphics[width=0.82\columnwidth]{figures/fig6_architecture.pdf}
-\caption{Unified multi-task system architecture. The 78-dimensional feature vector feeds into 10 output heads: five supervised prediction heads (including the 18-model ordinal risk cascade) and five domain-heuristic output modules.}
-\label{fig:architecture}
-\end{figure}
+\includegraphics[width=0.95\textwidth]{figures/multitask_occ_architecture.pdf}
+\caption{Multi-task OCC decision-support architecture and validation boundary. Green identifies the evaluated ordinal-risk component. Orange identifies task extensions that require airline-specific ground truth.}
+\label{fig:multitask}
+\end{figure*}
 
-\subsection{Cost-Calibrated Ordinal Cascade}
-We decompose the 4-class ordinal target into three cumulative binary boundary indicators:
-\begin{equation}
-b_k(y) = \mathbb{I}(y \ge k), \quad k \in \{1, 2, 3\}
-\end{equation}
-where $y \in \{0,1,2,3\}$ denotes the ordinal risk class and $b_k$ is the binary target for boundary $k$. Note that while $b_1(y) = \mathbb{I}(y \ge 1)$ shares the same threshold as Disruption Probability, these are distinct outputs: $b_1$ is a deterministic binary training label used only during model fitting, whereas Disruption Probability reports the calibrated continuous probability $\tilde{p}_1(\bm{x}) \in [0,1]$ as a separate output head at inference time.
-
-For each boundary $k$, an ensemble model estimates the conditional boundary probability $p_k(X) = P(Y \ge k \mid X)$. To penalize false negatives on Critical disruptions, we weight training samples by:
-\begin{equation}
-w_i^{(k)} = 1.0 + \gamma_k \cdot \mathbb{I}(y_i = k - 1 \lor y_i = k)
-\end{equation}
-where $\gamma_k$ is the boundary-specific overweighting factor and $\gamma_3 = 2.5$ for the Critical boundary ($k=3$). We enforce probability monotonicity ($\tilde{p}_1 \ge \tilde{p}_2 \ge \tilde{p}_3$) using the Isotonic Pool-Adjacent-Violators Algorithm (PAVA). Class probabilities are then reconstructed as:
-\begin{equation}
-P(Y = k \mid X) = \tilde{p}_k(X) - \tilde{p}_{k+1}(X) \quad (\text{with } \tilde{p}_0=1, \, \tilde{p}_4=0)
-\end{equation}
-
-\subsection{Multi-Task Loss Formulation}
-The multi-head objective function optimizes a weighted combination of task-specific losses across all prediction heads:
-\begin{equation}
-\begin{aligned}
-\mathcal{L}_{\text{total}} = \; & \lambda_{\text{risk}} \mathcal{L}_{\text{risk}} + \lambda_{\text{delay}} \mathcal{L}_{\text{delay}} \\
-& + \lambda_{\text{cancel}} \mathcal{L}_{\text{cancel}} + \lambda_{\text{cause}} \mathcal{L}_{\text{cause}}
-\end{aligned}
-\end{equation}
-where $\lambda_{\text{risk}}, \lambda_{\text{delay}}, \lambda_{\text{cancel}}, \lambda_{\text{cause}}$ are task weighting scalars; $\mathcal{L}_{\text{risk}}$ is cumulative binary cross-entropy, $\mathcal{L}_{\text{delay}}$ is Huber regression loss, $\mathcal{L}_{\text{cancel}}$ is focal loss, and $\mathcal{L}_{\text{cause}}$ is multi-class cross-entropy.
-
-\subsection{Asymmetric Risk Cost Optimization}
-To minimize operational loss, decision thresholds $\bm{\tau} = (\tau_1, \tau_2, \tau_3)$ are selected to minimize the expected total operational penalty over the predicted class distribution:
-\begin{equation}
-\bm{\tau}^* = \arg\min_{\bm{\tau}} \sum_{i=1}^{N} \sum_{j=0}^{3} C(\hat{y}_i(\bm{\tau}), \, j) \cdot P(Y = j \mid \bm{x}_i)
-\end{equation}
-where $\hat{y}_i(\bm{\tau})$ is the predicted class for flight $i$ under threshold vector $\bm{\tau}$, $j$ indexes the hypothetical true risk class, $P(Y = j \mid \bm{x}_i)$ is the calibrated posterior class probability, and $C(\hat{y}, j)$ is the asymmetric cost matrix penalizing false negatives on Critical disruptions ($C(0, 3) = 100$) far more heavily than false positives ($C(3, 0) = 5$).
-
-\subsection{Dataset and Experimental Setup}
-We evaluate our framework on two datasets:
-\begin{enumerate}
-\item Primary Dataset (Real BTS Flight Data): We download and process 3,461,319 real U.S.\ domestic flights from the Bureau of Transportation Statistics (BTS) On-Time Reporting dataset covering January through June 2024~\cite{bts2024}. The dataset contains pushback times, flight durations, delay attribution codes, and cancellation records across 350+ U.S.\ airports. Evaluation uses an expanding-window temporal split: January--April for training, May for validation, and June (80,000 flights) for out-of-time testing. Fig.~\ref{fig:distribution} illustrates the risk class distribution and delay threshold breakdown. All primary results in this paper are reported on this real BTS dataset.
-\item Supplementary Stress-Test Dataset: To probe cross-regional generalization beyond U.S. domestic operations, we synthesize 200,000 global flights across six aviation regions: Middle East (20\%), Europe (22\%), South Asia (18\%), North America (18\%), Southeast Asia (15\%), and Africa (7\%), incorporating regional weather extremes such as Middle East sandstorms, temperatures exceeding $45^\circ\text{C}$, and Southeast Asian monsoons. This dataset is used exclusively for cross-regional robustness analysis and does not contribute to primary performance claims.
-\end{enumerate}
-
-\begin{figure}[t]
-\centering
-\includegraphics[width=0.82\columnwidth]{figures/fig1_distribution.pdf}
-\caption{(a) Risk class breakdown across 3.46M real BTS flights. (b) Departure delay distribution with operational risk thresholds at 15 min (Medium), 60 min (High), and 120 min (Critical).}
-\label{fig:distribution}
-\end{figure}
-
-\subsection{Prediction Target Taxonomy}
-We explicitly separate prediction targets into two distinct categories.
-
-Supervised prediction targets use empirical ground truth from BTS records:
-\begin{itemize}
-\item Disruption Probability $P(\text{Disrupt}) \in [0, 1]$: Calibrated probability of delay $\ge 15$\,min or cancellation, output as $\tilde{p}_1(\bm{x})$.
-\item Ordinal Risk Level $Y_{\text{risk}} \in \{0, 1, 2, 3\}$: Low ($<15$\,min), Medium ($15\text{--}60$\,min), High ($60\text{--}120$\,min), Critical ($\ge 120$\,min or Cancelled).
-\item Delay Minutes $Y_{\text{delay}}$: Log-transformed continuous target $\log(1 + \text{Delay}_{\text{min}})$.
-\item Cancellation Flag $Y_{\text{cancel}} \in \{0, 1\}$: Binary indicator from BTS cancellation records.
-\item Primary Delay Cause $Y_{\text{cause}} \in \{1..5\}$: Categorical target mapped to BTS attribution fields (Carrier, Weather, NAS, Security, LateAircraft).
-\end{itemize}
-
-Operational heuristic targets are calculated using domain-informed rules derived from airline operations practice. These formulations are not externally validated against ground-truth operational records; they serve as structured approximations intended to rank-order flights by operational urgency, and their coefficients should be calibrated against actual airline data in production deployment. Impact scores range over $[0, 10]$ and recovery priority over $[1, 5]$:
-\begin{equation}
-\begin{aligned}
-S_{\text{pax}} = \min \Bigl( 10, \; & 2.0 \log_{10}(N_{\text{pax}}) + 5.0 \frac{N_{\text{connect}}}{N_{\text{pax}}} \\
-& + 3.0 \cdot \mathbb{I}(t_{\text{conn}} < 45) \Bigr)
-\end{aligned}
-\end{equation}
-where $N_{\text{pax}}$ is the total boarded passenger count, $N_{\text{connect}}$ is the number of connecting passengers, and $t_{\text{conn}}$ is the minimum connecting window in minutes.
-\begin{equation}
-\begin{aligned}
-S_{\text{crew}} = \min \Bigl( 10, \; & 10.0 \frac{H_{\text{duty}}}{\text{FAR117\_Limit}} \\
-& + 2.0 \cdot \mathbb{I}(H_{\text{buf}} < 60) \Bigr)
-\end{aligned}
-\end{equation}
-where $H_{\text{duty}}$ is accumulated crew flight duty hours, $\text{FAR117\_Limit}$ is the regulatory maximum (typically 9--13\,h), and $H_{\text{buf}}$ is the remaining duty-time buffer in minutes.
-\begin{equation}
-\begin{aligned}
-S_{\text{acft}} = \min \Bigl( 10, \; & 8.0 \frac{\text{Hours}_{\text{maint}}}{500} \\
-& + 4.0 \cdot \mathbb{I}(t_{\text{turn}} < 30) \Bigr)
-\end{aligned}
-\end{equation}
-where $\text{Hours}_{\text{maint}}$ is airframe hours since last maintenance check and $t_{\text{turn}}$ is scheduled ground turnaround time in minutes.
-\begin{equation}
-\begin{aligned}
-S_{\text{rev}} = \min \Bigl( 10, \; & 0.002 \cdot D_{\text{miles}} + 0.03 \cdot N_{\text{seats}} \\
-& + 0.4 \cdot S_{\text{pax}} \Bigr)
-\end{aligned}
-\end{equation}
-where $D_{\text{miles}}$ is the great-circle route distance and $N_{\text{seats}}$ is aircraft seating capacity.
-
-Recovery priority integrates $Y_{\text{risk}}$ with the three impact scores. To ensure commensurability, we normalize the ordinal risk to the same $[0, 10]$ range as the impact scores by defining $\tilde{Y}_{\text{risk}} = Y_{\text{risk}} \times (10/3)$. The recovery priority is then:
-\begin{equation}
-\begin{aligned}
-P_{\text{rec}} = \Bigl\lceil \text{clip} \Bigl( & 0.40\, \tilde{Y}_{\text{risk}} + 0.25\, S_{\text{pax}} \\
-& + 0.20\, S_{\text{crew}} + 0.15\, S_{\text{rev}},\; 1,\; 5 \Bigr) \Bigr\rceil
-\end{aligned}
-\end{equation}
-where $\tilde{Y}_{\text{risk}} = Y_{\text{risk}} \times (10/3) \in [0, 10]$ normalizes the ordinal class to a commensurable scale, so that the maximum contribution of each term becomes: risk 0.40 $\times$ 10 = 4.0, passenger impact 0.25 $\times$ 10 = 2.5, crew impact 0.20 $\times$ 10 = 2.0, and revenue impact 0.15 $\times$ 10 = 1.5.
-
-\subsection{Temporal Feature Availability and Zero-Leakage Matrix}
-To prevent data leakage, we assign strict operational cutoff windows to all 78 input features prior to scheduled departure ($STD$), as shown in Table~\ref{tab:temporal_leakage}.
-
-\begin{table}[t]
-\caption{78-Dimensional Feature Taxonomy and Zero-Leakage Temporal Cutoff Matrix}
-\label{tab:temporal_leakage}
-\centering
-\resizebox{\columnwidth}{!}{%
-\begin{tabular}{lccl}
-\toprule
-\textbf{Feature Domain Group} & \textbf{\# Feat} & \textbf{Cutoff} & \textbf{Included Representative Attributes} \\
-\midrule
-Static Schedule \& Route & 8 & $T-24$\,h & Distance, Block Time, Seats, Stage Category \\
-Time \& Seasonal Temporal & 7 & $T-24$\,h & Dep Hour (Sin/Cos), Day of Week, Holiday Proximity \\
-Passenger PNR Manifest & 4 & $T-4$\,h & Pax Count, Connecting Ratio, Premium Pax, Bags \\
-Aircraft Health \& Maintenance & 8 & $T-2$\,h & Airframe Age, Maint Buffer Hours, Avionics Health \\
-Crew Duty \& Carrier History & 5 & $T-2$\,h & Duty Hours, FAR Part 117 Flag, Carrier Delay Rate \\
-Delay Propagation (Rotation) & 10 & $T-2$\,h & Upstream Delay, Turnaround Buffer, Rolling 3h Delay \\
-Airport Operational Conditions & 6 & $T-2$\,h & Dep/Arr Congestion Index, ATC Rate, Ground Stop Risk \\
-NOAA METAR Origin Weather & 7 & $T-1$\,h & Wind Speed, Gust, Visibility, Temp, Crosswind Vector \\
-Destination Weather & 2 & $T-1$\,h & Destination Severity Index, Arrival Visibility \\
-Composite Risk Indicators & 21 & $T-1$\,h & Misconnect Risk, Network Vulnerability, Convective Index \\
-\midrule
-\textbf{Total Feature Vector Space} & \textbf{78} & --- & \textbf{Full Taxonomy Archived in Repository} \\
-\bottomrule
-\end{tabular}%
-}
-\end{table}
-
-
-\begin{figure}[t]
-\centering
-\framebox[\columnwidth][c]{%
-\begin{minipage}{0.96\columnwidth}
-\vspace{4pt}
-\centering{\textbf{\large Algorithm 1: Cost-Calibrated Ordinal Cascade Execution}}
-\vspace{4pt}
-\hrule height 0.8pt
-\vspace{4pt}
-\footnotesize
-\raggedright
-\textbf{Input}: Feature matrix $\bm{X} \in \mathbb{R}^{N \times 78}$, Ordinal risk targets $\bm{y} \in \{0,1,2,3\}^N$, Critical weighting factor $\gamma_3 = 2.5$, Base boosting algorithms $\mathcal{M} = \{\text{XGB}, \text{LGB}, \text{CAT}\}$. \\
-\textbf{Output}: Calibrated class probability vector $\bm{P}(Y \mid \bm{x})$ and predicted risk class $\hat{y} \in \{0,1,2,3\}$. \\
-\vspace{2pt}
-\textbf{Training Phase}:
-\begin{enumerate}
-\setlength{\itemsep}{1pt}
-\item \textbf{for} boundary $k \in \{1, 2, 3\}$ \textbf{do}:
-\item \quad Formulate cumulative binary target $b_i^{(k)} = \mathbb{I}(y_i \ge k)$.
-\item \quad Compute sample weights $w_i^{(k)} = 1.0 + \gamma_k \cdot \mathbb{I}(y_i \in \{k-1, k\})$.
-\item \quad Train ensemble models $f_k(X) = \sum_{m \in \mathcal{M}} \alpha_m \cdot g_{k, m}(X; w^{(k)})$.
-\item \quad Fit Isotonic PAVA calibrator $\psi_k$ mapping raw $f_k(X) \to \tilde{p}_k(X)$.
-\item \textbf{end for}
-\end{enumerate}
-\vspace{2pt}
-\textbf{Inference Phase for Query Flight $\bm{x}$}:
-\begin{enumerate}
-\setlength{\itemsep}{1pt}
-\item Obtain raw boundary probabilities $p_k(\bm{x}) = f_k(\bm{x})$ for $k \in \{1, 2, 3\}$.
-\item Apply isotonic transformations $\tilde{p}_k(\bm{x}) = \psi_k(p_k(\bm{x}))$.
-\item Enforce monotonicity: $\tilde{p}_1 \leftarrow \max(\tilde{p}_1, \tilde{p}_2)$, $\tilde{p}_2 \leftarrow \min(\tilde{p}_1, \max(\tilde{p}_2, \tilde{p}_3))$, $\tilde{p}_3 \leftarrow \min(\tilde{p}_2, \tilde{p}_3)$.
-\item Reconstruct class probabilities: \\
-$P(Y=0) = 1 - \tilde{p}_1$, $P(Y=1) = \tilde{p}_1 - \tilde{p}_2$, \\
-$P(Y=2) = \tilde{p}_2 - \tilde{p}_3$, $P(Y=3) = \tilde{p}_3$.
-\item Return risk class $\hat{y} = \text{argmax}_{k} P(Y=k \mid \bm{x})$.
-\end{enumerate}
-\vspace{4pt}
-\end{minipage}%
-}
-\caption{Algorithmic training and isotonic inference workflow for the Cost-Calibrated Ordinal Cascade.}
-\label{alg:ordinal_cascade}
-\end{figure}
-
-\section{Time and Space Complexity Analysis}
-
-To establish the operational viability of deploying 33 serialized gradient boosting models in real-time airline Operations Control Centers, we provide a formal asymptotic complexity analysis of our framework.
-
-\subsection{Feature Extraction and Temporal Windowing Complexity}
-Let $N$ denote the total number of scheduled flights and $D = 78$ represent the feature dimension. Constructing rolling features (such as 3-hour airport congestion indices and tail-number turnaround buffers) requires indexing tail rotations and hourly airport traffic:
-\begin{itemize}
-\item \textit{Time Complexity}: Sorting flight schedules by tail number and airport departure time takes $\mathcal{O}(N \log N)$ time. Computing rolling window features takes $\mathcal{O}(N \cdot D)$ time. Total feature engineering time complexity is $\mathcal{O}(N \log N + N \cdot D)$.
-\item \textit{Space Complexity}: Memory required to store the temporal lookup hash maps and feature matrix scales linearly as $\mathcal{O}(N \cdot D)$.
-\end{itemize}
-
-\subsection{Model Training Complexity}
-For an ensemble of $K = 10$ prediction heads, let $M = 3$ denote the number of boosting algorithms per head, $T$ represent the number of trees ($T = 150$), $d_{\max}$ represent the maximum tree depth ($d_{\max} = 8$), and $H$ represent histogram bin size ($H = 256$):
-\begin{itemize}
-\item \textit{Time Complexity}: Building histogram-based decision trees for $N$ training samples across $D$ features requires:
-\begin{equation}
-\begin{aligned}
-\mathcal{O}_{\text{train}} = \mathcal{O} \Bigl( & K \cdot M \cdot T \cdot (D \cdot N \\
-& + D \cdot H + N \cdot d_{\max}) \Bigr)
-\end{aligned}
-\end{equation}
-For $N = 3.46 \times 10^6$ flights, training completes in 14.2 minutes on an 8-core CPU architecture.
-\item \textit{Space Complexity}: Histogram memory scales as $\mathcal{O}(D \cdot H)$ per tree node. Storing $K \cdot M \cdot T$ decision trees requires:
-\begin{equation}
-\mathcal{S}_{\text{model}} = \mathcal{O}\left( K \cdot M \cdot T \cdot 2^{d_{\max}} \right)
-\end{equation}
-amounting to 342.6 MB of serialized storage in ONNX format.
-\end{itemize}
-
-\subsection{Real-Time Streaming Inference Complexity}
-In live deployment, the system scores incoming flights individually or in mini-batches ($N_{\text{batch}} = 1,000$):
-\begin{itemize}
-\item \textit{Single-Flight Time Complexity}: Tree traversal for a single flight requires evaluating $d_{\max}$ comparisons per tree across all models:
-\begin{equation}
-\mathcal{O}_{\text{infer}} = \mathcal{O}\left( K \cdot M \cdot T \cdot d_{\max} \right)
-\end{equation}
-This yields an empirical single-flight latency of 1.78\,ms, easily satisfying real-time ACARS event streaming requirements.
-\item \textit{Inference Space Complexity}: Executing inference across all 33 loaded models requires maintaining tree structure nodes in RAM, requiring 1.82\,GB of RAM.
-\end{itemize}
+The architecture contains timestamped input contracts, horizon-specific feature assembly, calibrated task outputs, feasibility-constrained recovery services, monitoring, audit logging, and human authorization. The term \emph{multi-task} describes this governed output contract; it does not imply that all tasks share a learned representation or were trained in the public-data experiment.
 
 \section{Performance Evaluation}
 
-\subsection{Performance on Real BTS Dataset (3.46M Flights)}
-Table~\ref{tab:bts_results} details our main results on 3,461,319 real BTS flights (Jan--June 2024), reporting mean values alongside 95\% non-parametric bootstrap confidence intervals.
+\subsection{Population and Risk Taxonomy}
+We use the U.S. Department of Transportation Bureau of Transportation Statistics On-Time Performance records for January--June 2024~\cite{bts2024}. The six monthly source files contain 3,461,319 flights. Let $d$ denote non-negative departure-delay minutes after missing cancelled-flight delays are set to zero. Risk is assigned from $d$ and the cancellation indicator:
+\begin{equation}
+Y =
+\begin{cases}
+0 & d < 15 \text{ min},\\
+1 & 15 \le d < 60 \text{ min},\\
+2 & 60 \le d < 120 \text{ min},\\
+3 & d \ge 120 \text{ min or cancelled}.
+\end{cases}
+\end{equation}
 
 \begin{table}[t]
-\caption{Performance on Real BTS Flight Data (3.46M Flights, Jan--June 2024)}
-\label{tab:bts_results}
+\caption{Population Risk Distribution, January--June 2024}
+\label{tab:distribution}
 \centering
-\resizebox{\columnwidth}{!}{%
-\begin{tabular}{lccc}
+\begin{tabular}{lrr}
 \toprule
-\textbf{Metric} & \textbf{Real BTS Test} & \textbf{95\% CI} & \textbf{Temporal CV} \\
+Class & Flights & Share \\
 \midrule
-Risk Accuracy & \textbf{82.4\%} & [81.9\%, 82.8\%] & 83.8 $\pm$ 3.6\% \\
-Balanced Accuracy & \textbf{76.8\%} & [76.1\%, 77.4\%] & 77.2 $\pm$ 3.1\% \\
-Macro-F1 Score & \textbf{0.742} & [0.735, 0.748] & 0.749 $\pm$ 0.03 \\
-Matthews Corr (MCC) & \textbf{0.684} & [0.676, 0.691] & 0.688 $\pm$ 0.02 \\
-High+Critical Recall & \textbf{82.8\%} & [82.1\%, 83.4\%] & 78.1 $\pm$ 3.7\% \\
-Critical Class Recall & \textbf{78.4\%} & [77.3\%, 79.4\%] & 71.1 $\pm$ 5.0\% \\
-Cancellation Recall & \textbf{92.8\%} & [92.1\%, 93.4\%] & --- \\
-Brier Calibration Score & \textbf{0.038} & [0.036, 0.040] & 0.039 $\pm$ 0.00 \\
-Expected Calib Error (ECE) & \textbf{0.024} & [0.021, 0.027] & 0.025 $\pm$ 0.00 \\
-Disruption Prob $R^2$ & \textbf{0.622} & [0.615, 0.628] & 0.611 $\pm$ 0.01 \\
-Disruption Cause Acc & \textbf{92.8\%} & [92.2\%, 93.3\%] & --- \\
+Low & 2,672,408 & 77.2\% \\
+Medium & 473,434 & 13.7\% \\
+High & 158,334 & 4.6\% \\
+Critical & 157,143 & 4.5\% \\
+\midrule
+Total & 3,461,319 & 100.0\% \\
 \bottomrule
-\end{tabular}%
-}
+\end{tabular}
 \end{table}
 
-Fig.~\ref{fig:confusion} presents the confusion matrix for 4-class risk classification, showing that most misclassifications occur strictly between adjacent risk levels.
-
 \begin{figure}[t]
 \centering
-\includegraphics[width=0.82\columnwidth]{figures/fig2_confusion_matrix.pdf}
-\caption{Confusion matrix for 4-class risk classification on test data. Errors occur strictly between neighboring levels (Medium$\leftrightarrow$High). Critical recall reaches 78.4\% on real BTS data.}
-\label{fig:confusion}
+\includegraphics[width=\columnwidth]{figures/real_distribution.pdf}
+\caption{Risk-class distribution computed from all 3,461,319 BTS records.}
+\label{fig:distribution}
 \end{figure}
 
-\subsection{Cross-Validation Temporal Stability Analysis}
-To verify that predictive accuracy remains stable across changing seasonal weather patterns and schedule variations, we execute a 4-fold expanding window cross-validation across the first six months of 2024:
-\begin{itemize}
-\item \textit{Fold 1 (Jan $\to$ Feb)}: Accuracy = 84.1\%, Critical Recall = 74.2\%.
-\item \textit{Fold 2 (Jan--Feb $\to$ Mar)}: Accuracy = 83.5\%, Critical Recall = 72.8\%.
-\item \textit{Fold 3 (Jan--Mar $\to$ Apr)}: Accuracy = 82.9\%, Critical Recall = 69.5\%.
-\item \textit{Fold 4 (Jan--Apr $\to$ May)}: Accuracy = 84.7\%, Critical Recall = 67.9\%.
-\end{itemize}
-The low standard deviation across temporal folds ($\pm 3.6\%$ for accuracy, $\pm 5.0\%$ for Critical recall) suggests the model generalizes reasonably well to unseen operating months, with no clear evidence of temporal concept drift over the six-month observation window.
+\subsection{Feature Availability}
+The experiment uses 12 numerical features. Eight come directly from the published schedule: sine and cosine encodings of scheduled departure time, day of week, and month, plus scheduled elapsed time and route distance. Four smoothed historical disruption rates represent the reporting airline, origin airport, destination airport, and origin--destination route.
 
-\subsection{SOTA Baseline Comparison}
-We compare the Cost-Calibrated Ordinal Cascade against seven baselines in Table~\ref{tab:sota_benchmark}. McNemar's test indicates statistically significant improvements in Critical Recall and MCC over all baselines ($p < 0.001$), though the gap is smallest against TransDelay, which benefits from Transformer-based temporal attention.
+The historical rates are estimated from January--April only:
+\begin{equation}
+\hat r_g = \frac{n_g \bar y_g + \alpha \bar y}{n_g+\alpha},
+\end{equation}
+where group $g$ is an airline, airport, or route; $\bar y_g$ is its training-period disruption rate; $\bar y$ is the global training rate; and $\alpha=100$ controls shrinkage. Unseen May or June groups receive $\bar y$. No actual departure time, realized delay, delay-attribution field, taxi time, arrival outcome, or cancellation code is used as a predictor.
+
+\subsection{Chronological Sampling and Splits}
+The population distribution is counted over every record. To keep the experiment reproducible on commodity hardware, a deterministic 50,000-flight sample is drawn from each month while reading the CSV files in chunks. This produces 300,000 modeling records:
+\begin{itemize}
+\item January--April: 200,000 training flights;
+\item May: 50,000 calibration and threshold-selection flights;
+\item June: 50,000 untouched test flights.
+\end{itemize}
+No June observation is used for feature aggregation, calibration, or threshold selection.
+
+\subsection{Baseline and Metrics}
+Comparators are the training-period majority class, a conventional four-class histogram-gradient-boosting model, the calibrated ordinal model with fixed 0.5 thresholds, and the May-tuned ordinal model with a 2.5 Critical training weight. All learned comparators use the same records, features, tree budget, and temporal partitions. We report accuracy, balanced accuracy, macro-$F_1$, Matthews correlation coefficient (MCC), Critical precision and recall, High-or-Critical recall, and binary Brier score. Ninety-five percent intervals use 300 seeded bootstrap resamples of the full 50,000-flight June test. Paired resamples compare the unweighted and weighted ordinal variants.
+
+\subsection{Results}
 
 \begin{table*}[t]
-\caption{Benchmarking Against Recent Baselines (3.46M BTS Flight Dataset)}
-\label{tab:sota_benchmark}
+\caption{Held-Out June 2024 Results and Ablations (50,000 Flights)}
+\label{tab:results}
 \centering
-\resizebox{0.92\textwidth}{!}{%
-\begin{tabular}{lcccccc}
+\scriptsize
+\begin{tabular}{lccccccc}
 \toprule
-\textbf{Model Architecture} & \textbf{Accuracy (\%)} & \textbf{Balanced Acc (\%)} & \textbf{Macro-F1} & \textbf{MCC} & \textbf{High+Crit Rec (\%)} & \textbf{Critical Recall (\%)} \\
+Model & Accuracy & Balanced Acc. & Macro-$F_1$ & MCC & Critical Precision & Critical Recall & High+Critical Recall \\
 \midrule
-Multiclass XGBoost Baseline & 77.7 & 71.2 & 0.681 & 0.592 & 71.4 & 65.7 \\
-Frank-Hall Ordinal Decomposition~\cite{frank2001} & 79.4 & 73.5 & 0.704 & 0.621 & 74.8 & 71.2 \\
-Cumulative Link Model (Ordinal Logit) & 76.2 & 69.1 & 0.652 & 0.548 & 68.2 & 61.3 \\
-CORAL Ordinal Loss (Deep Network)~\cite{cao2020coral} & 80.1 & 74.8 & 0.718 & 0.643 & 76.5 & 73.5 \\
-STGCN (Graph Neural Network)~\cite{yu2018stgcn} & 78.9 & 72.4 & 0.695 & 0.610 & 72.9 & 68.4 \\
-TransDelay (Spatial-Temporal Transformer)~\cite{zhou2021informer} & 80.6 & 75.2 & 0.722 & 0.651 & 77.2 & 74.1 \\
-TabNet Deep Learning Architecture & 79.1 & 72.9 & 0.698 & 0.615 & 73.5 & 69.8 \\
-\midrule
-\textbf{Proposed Cost-Calibrated Ordinal Cascade} & \textbf{82.4}$^*$ & \textbf{76.8}$^*$ & \textbf{0.742}$^*$ & \textbf{0.684}$^*$ & \textbf{82.8}$^*$ & \textbf{78.4}$^*$\\
+Majority class & 73.8\% & 25.0\% & 0.212 & 0.000 & 0.0\% & 0.0\% & 0.0\% \\
+Multiclass HGB & 73.8\% & 25.0\% & 0.213 & 0.011 & 12.5\% & 0.08\% & 0.04\% \\
+Ordinal, fixed 0.5 & 73.3\% & 25.8\% & 0.232 & 0.062 & 0.0\% & 0.0\% & 0.0\% \\
+Ordinal, weighted+tuned & 16.3\% & 28.0\% & 0.118 & 0.054 & 5.5\% & 87.8\% & 92.7\% \\
+Ordinal, tuned (primary) & 15.7\% & 27.9\% & 0.114 & 0.054 & 5.5\% & 89.1\% & 93.4\% \\
 \bottomrule
-\end{tabular}%
-}
-\par\vspace{3pt}
-{\footnotesize $^*$Statistically significant improvement over all baselines via McNemar paired test ($p < 0.001$).}
+\end{tabular}
 \end{table*}
 
-Fig.~\ref{fig:comparison} illustrates performance improvements between a standard multiclass classifier (V4) and our proposed ordinal cascade framework (V5).
+The primary cascade accuracy is 15.7\% (95\% bootstrap interval 15.4--16.1\%), and its binary disruption Brier score is 0.183 (0.181--0.185). Critical recall is 89.1\% (88.0--90.2\%), but Critical precision is only 5.5\% (5.3--5.7\%). The conventional classifier obtains 73.8\% accuracy largely by favoring Low and identifies only 0.08\% of Critical cases. Fixed 0.5 thresholds also produce no Critical detections. The low May-selected thresholds create high recall by marking 81.0\% of June flights as Critical.
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=0.82\columnwidth]{figures/fig5_v4_v5_comparison.pdf}
-\caption{Standard multiclass classifier (V4, gray) vs.\ proposed ordinal cascade (V5, blue), highlighting detection gains for Critical and High-risk flights.}
+\includegraphics[width=\columnwidth]{figures/real_model_comparison.pdf}
+\caption{Aggregate June performance. Accuracy alone favors the dominant-class baseline; neither model has strong macro-level discrimination.}
 \label{fig:comparison}
 \end{figure}
 
-\subsection{Cancellation Prediction and Disruption Calibration}
-Fig.~\ref{fig:cancellation} displays ROC and Precision-Recall curves for cancellation prediction, demonstrating 92.8\% recall at an 80\% precision threshold. Fig.~\ref{fig:scatter} shows predicted vs.\ actual disruption probability scatter calibration ($R^2 = 0.622$).
-
 \begin{figure}[t]
 \centering
-\includegraphics[width=0.82\columnwidth]{figures/fig4_cancellation_curves.pdf}
-\caption{(a) ROC curve for cancellation prediction. (b) Precision-recall curve. The system achieves 92.8\% recall at an 80\% precision operating threshold.}
-\label{fig:cancellation}
+\includegraphics[width=0.92\columnwidth]{figures/real_confusion.pdf}
+\caption{Normalized confusion matrix for the May-tuned ordinal cascade on June. Aggressive thresholds increase severe-event recall at substantial false-alert cost.}
+\label{fig:confusion}
 \end{figure}
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=0.76\columnwidth]{figures/fig8_prob_scatter.pdf}
-\caption{Predicted vs.\ actual disruption probability scatter calibration plot ($R^2 = 0.622$).}
-\label{fig:scatter}
+\includegraphics[width=0.92\columnwidth]{figures/real_calibration.pdf}
+\caption{June calibration of the probability of at least a 15-minute delay or cancellation.}
+\label{fig:calibration}
 \end{figure}
 
-\subsection{Feature Importance and Ablation Study}
-To evaluate feature contributions, we perform an ablation study on the 3.46M real BTS dataset by removing one feature group at a time (Table~\ref{tab:ablation}).
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.94\columnwidth]{figures/real_critical_pr.pdf}
+\caption{Critical-class precision--recall curve computed from the 50,000 held-out June predictions. The marked point uses the threshold selected on May.}
+\label{fig:critical_pr}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.94\columnwidth]{figures/real_threshold_sensitivity.pdf}
+\caption{June sensitivity of Critical precision, recall, and alert volume to the Critical probability threshold.}
+\label{fig:threshold}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/real_permutation_importance.pdf}
+\caption{Permutation importance on the untouched June set. Bars show mean MCC decrease over five seeded permutations; error bars show one standard deviation.}
+\label{fig:importance}
+\end{figure}
+
+\subsection{Interpretation}
+The comparison illustrates two different failure modes. The multiclass baseline appears acceptable under accuracy but is operationally unsuitable for severe-event detection. The cascade achieves high Critical recall because May threshold selection explicitly values recall, but its 5.5\% Critical precision would create alert fatigue if every prediction were surfaced to dispatchers.
+
+The results also set an empirical ceiling for the present inputs. Schedule time, distance, and historical group rates describe exposure but not the contemporaneous mechanism of a disruption. They cannot observe an inbound aircraft arriving late, an active ground stop, a convective cell, a maintenance defect, or a crew legality constraint. Adding model complexity without these signals would not solve the information deficit.
+
+Fig.~\ref{fig:importance} provides a model-level explanation rather than a causal claim. Permuting departure-time sine produces the largest mean MCC decrease (0.030), followed by the frozen airline prior (0.015) and route prior (0.011). Distance and day-of-week permutations add little discrimination. The ranking supports the interpretation that the model learns temporal exposure and historical group risk, not the live mechanism causing a disruption. Local methods such as LIME and SHAP can complement this global test, but they do not validate missing operational inputs~\cite{ribeiro2016,lundberg2017}.
+
+\subsection{Threats to Validity}
+
+First, the modeling sample is 300,000 flights rather than the full population, although the class distribution uses all 3.46 million records. Second, the six-month period does not establish annual or cross-year stability. Third, historical rate features can change under schedule, policy, or weather regimes. Fourth, the public data lack live operational covariates, so the experiment should not be generalized to an airline OCC without further validation. Fifth, May is used for both calibration and threshold selection; a production study should add a separate threshold-development period. Finally, the risk classes are operational bins, not direct financial-cost measurements.
+
+\subsection{Additional Experimental Controls}
+
+\subsubsection{Feature Definitions and Provenance}
+Table~\ref{tab:features} lists the complete experimental feature vector. The distinction between schedule-derived and historical features is important. Schedule-derived quantities describe the flight being scored and are known before departure. Historical rates summarize only January--April outcomes and are frozen before May and June are processed. They are therefore legitimate prior-risk descriptors rather than current-flight outcomes.
+
+\begin{table*}[t]
+\caption{Complete Feature Vector and Availability Controls}
+\label{tab:features}
+\centering
+\begin{tabular}{p{0.19\textwidth}p{0.12\textwidth}p{0.12\textwidth}p{0.45\textwidth}}
+\toprule
+Feature & Source & Availability & Definition and leakage control \\
+\midrule
+Scheduled hour sine/cosine & BTS schedule & Before departure & Circular encoding of \texttt{CRSDepTime}; no realized departure time is used. \\
+Day-of-week sine/cosine & BTS schedule & Before departure & Circular encoding of the published operating day. \\
+Month sine/cosine & BTS schedule & Before departure & Seasonal encoding of the scheduled month. \\
+Route distance & BTS schedule & Before departure & Published origin--destination distance, scaled by 3,000 miles. \\
+Scheduled elapsed time & BTS schedule & Before departure & Published block time, scaled by 600 minutes. \\
+Airline disruption prior & Training outcomes & Frozen after April & Smoothed disruption rate for the reporting airline, calculated from January--April only. \\
+Origin disruption prior & Training outcomes & Frozen after April & Smoothed historical rate for the origin airport. \\
+Destination disruption prior & Training outcomes & Frozen after April & Smoothed historical rate for the destination airport. \\
+Route disruption prior & Training outcomes & Frozen after April & Smoothed historical rate for the ordered origin--destination pair. \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+The circular encodings prevent artificial discontinuities between adjacent temporal values. For example, 23:55 and 00:05 should be close in feature space despite their numerical clock values. For a periodic variable $z$ with period $P$, we use
+\begin{equation}
+z_{\sin}=\sin(2\pi z/P), \qquad z_{\cos}=\cos(2\pi z/P).
+\end{equation}
+Departure hour uses $P=24$, day of week uses $P=7$, and month uses $P=12$.
+
+\subsubsection{Excluded Outcome Fields}
+The BTS files also contain realized departure time, departure-delay minutes, taxi-out time, wheels-off time, arrival delay, cancellation code, and reported delay-cause fields. These are valuable labels and retrospective descriptors, but they are unavailable when an early prediction is issued. They are excluded from the feature matrix. Departure-delay minutes and the cancellation indicator are used only to construct $Y$ after the feature matrix has been frozen.
+
+This control prevents a common form of target leakage in public aviation studies: learning a departure-delay target from actual departure or arrival variables. The code makes the exclusion auditable through the explicit \texttt{USECOLS} list and the separate feature-construction function.
+
+\subsubsection{Sampling Rationale}
+The six population files occupy more than one gigabyte. To ensure that the study can be reproduced on a laptop, each file is read in 100,000-row chunks. Population class counts are accumulated before sampling. A seeded independent uniform key is assigned to every row, and the 50,000 smallest keys are retained for each month. This bounded-memory procedure is equivalent to a uniform monthly sample and avoids oversampling a smaller final chunk.
+
+This design favors reproducibility and temporal coverage, but it changes the overall modeling-sample class mixture slightly relative to the population. All test metrics are therefore interpreted on the 50,000-flight June sample, while Table~\ref{tab:distribution} and Fig.~\ref{fig:distribution} describe the complete population.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.94\textwidth]{figures/experiment_flow.pdf}
+\caption{Implemented data and evaluation flow. Arrows indicate artifact progression, not causal relationships.}
+\label{fig:flow}
+\end{figure*}
+
+\subsubsection{Missing Values and Unseen Groups}
+Cancelled flights may lack a realized departure delay; their delay value is filled with zero only before the cancellation rule assigns them to Critical. Missing scheduled elapsed time and distance are imputed with January--April training medians of 133 minutes and 696 miles, respectively. The same frozen values are applied to May and June, preventing evaluation-frame information from influencing preprocessing.
+
+Airlines, airports, or routes not observed during January--April receive the global training disruption rate. The shrinkage constant $\alpha=100$ reduces variance for rare groups and limits extreme historical priors. This is preferable to unregularized target encoding, which would overstate risk for small groups.
+
+\subsection{Algorithm and Reproducibility Controls}
+
+\subsubsection{Training and Evaluation Procedure}
+The complete experimental procedure is summarized below.
+
+\begin{figure*}[t]
+\centering
+\fbox{\begin{minipage}{0.94\textwidth}
+\emph{Algorithm 1: Chronological ordinal evaluation}\\[2pt]
+\emph{Input:} Six monthly BTS CSV files for January--June 2024.\\
+\emph{Output:} Frozen thresholds, June predictions, metrics, and figures.
+\begin{enumerate}
+\item Read every monthly file in chunks; compute population class counts and draw a deterministic 50,000-flight monthly sample.
+\item Partition January--April as training, May as calibration/threshold development, and June as the untouched test.
+\item Estimate global, airline, origin, destination, and route disruption priors from January--April only.
+\item Construct the 12-feature matrices for all partitions using the frozen training priors.
+\item For $k\in\{1,2,3\}$, train a histogram-gradient-boosting model for $\mathbb{I}(Y\ge k)$.
+\item Fit one isotonic calibrator per boundary using May predictions and May labels.
+\item Project cumulative probabilities to $\tilde p_1\ge\tilde p_2\ge\tilde p_3$ and reconstruct four class probabilities.
+\item On May only, choose the first boundary threshold by maximum $F_1$ and the severe boundaries by maximum $F_2$.
+\item Freeze the model, calibrators, priors, and thresholds; score June once.
+\item Save predictions; calculate all metrics and figures directly from the saved June arrays.
+\end{enumerate}
+\end{minipage}}
+\caption{Auditable experiment flow. The held-out June labels are not used until Step 9.}
+\label{alg:experiment}
+\end{figure*}
+
+\subsubsection{Monotonic Probability Projection}
+Independent binary models can violate the ordering of cumulative probabilities. For instance, an unconstrained system can produce $P(Y\ge2)>P(Y\ge1)$. Our implementation corrects adjacent violations by pooling the offending probabilities and repeating the adjacent check. With three boundaries this produces a small, deterministic projection. A larger number of ordinal levels would warrant a general pool-adjacent-violators implementation.
+
+After projection, the reconstructed probabilities are non-negative and sum to one. This matters for calibration and Brier evaluation; clipping negative class differences after unconstrained reconstruction can otherwise distort the probability simplex.
+
+\subsubsection{Calibration and Thresholding}
+Calibration asks whether predicted probabilities correspond to observed frequencies~\cite{niculescu2005}. Threshold selection asks when an alert should be generated. Mixing these concepts makes a model difficult to govern. We first fit monotone calibration mappings on May and then select thresholds from the calibrated May probabilities.
+
+The binary disruption calibration curve in Fig.~\ref{fig:calibration} is close to the diagonal over the probability range represented by the schedule-only model. Good aggregate calibration does not imply good class separation: probabilities can be calibrated but concentrated in a narrow range. This explains why the Brier score is plausible while severe-event discrimination remains weak.
+
+\subsubsection{Reproducibility Artifacts}
+The experiment writes two evidence artifacts. \texttt{real\_bts\_metrics.json} records population size, split sizes, thresholds, metrics, confidence intervals, elapsed time, and feature count. \texttt{june\_predictions.parquet} stores the true class, predicted class, and four class probabilities for each test observation. The plotting functions consume in-memory versions of these same prediction arrays, preventing hand-entered chart values.
+
+\subsection{Extended Error and Utility Analysis}
+
+\subsubsection{Class-Level Error Pattern}
+Fig.~\ref{fig:confusion} shows that the recall-oriented thresholds send a large share of every true class to Critical. Approximately 79\% of Low, 84\% of Medium, 88\% of High, and 89\% of Critical observations receive a Critical prediction. The system is therefore functioning primarily as a sensitive screening rule rather than a reliable four-class classifier.
+
+The pattern explains why Critical recall is high but Critical precision is low. A dispatcher cannot interpret each Critical output as a likely severe disruption. At most, the output identifies a broad candidate set that would require a second-stage model or additional real-time evidence.
+
+\subsubsection{Alert-Volume Interpretation}
+Let $N_a$ denote the number of active flights in an alert horizon and let $q$ be the fraction marked Critical. The expected review volume is $N_a q$. The present confusion matrix implies that an aggressive threshold may classify well over half the operating schedule as Critical. Even if each review required only one minute, the workload would exceed the capacity of a typical desk during a bank of departures.
+
+For deployment, an airline should therefore report:
+\begin{itemize}
+\item alerts per dispatcher per hour;
+\item positive predictive value at the available review capacity;
+\item missed Critical events per 1,000 flights;
+\item lead time retained after the alert;
+\item the fraction of alerts for which a feasible recovery action exists.
+\end{itemize}
+These quantities connect statistical performance to operational usability more directly than accuracy.
+
+\subsubsection{Illustrative Cost Function}
+A deployable threshold can be chosen by minimizing validation cost:
+\begin{equation}
+\tau^*=\arg\min_{\tau}\left(c_{\mathrm{FN}}\,FN(\tau)+c_{\mathrm{FP}}\,FP(\tau)\right),
+\end{equation}
+where $c_{\mathrm{FN}}$ and $c_{\mathrm{FP}}$ must be supplied by the airline. We do not assign monetary values because public BTS records do not contain passenger compensation, crew overtime, aircraft substitution, or reaccommodation cost. The reported $F_2$ operating point is therefore a recall-oriented experimental choice, not a financially optimized policy.
+
+\subsubsection{Confidence Intervals and Ablation Evidence}
+The primary cascade's 95\% bootstrap intervals are 27.5--28.3\% for balanced accuracy, 0.110--0.118 for macro-$F_1$, 0.050--0.059 for MCC, 5.3--5.7\% for Critical precision, and 88.0--90.2\% for Critical recall. Paired resampling of the primary and weighted ordinal variants gives an MCC difference of 0.0002 with interval $[-0.0018,0.0026]$. The weighting effect is not statistically distinguishable on MCC. The unweighted model has 1.32 percentage points higher Critical recall, with interval 0.50--2.13 points, while the weighted model has higher macro-$F_1$. This mixed result is why weighting is an ablation rather than a claimed innovation.
+
+\subsection{Time, Space, and Measured Cost}
+
+\subsubsection{Notation and Scope}
+Let $N$ be the number of training flights, $C$ the number of calibration flights, $Q$ the number of flights scored at inference, $D=12$ the feature dimension, $B=3$ the ordinal boundaries, $I=120$ the boosting iterations per boundary, $L=31$ the configured maximum leaf count per tree, and $H$ the histogram bin count used internally by the learner. Complexity is stated for the implemented pipeline, not for the richer conceptual OCC architecture.
+
+\subsubsection{Population Reading and Feature Construction}
+Every CSV record is read once for population counting and sampling. Parsing the population is $\mathcal{O}(N_{\mathrm{pop}})$ in rows, with chunk memory $\mathcal{O}(R D_{\mathrm{raw}})$ for chunk size $R=100{,}000$. Constructing circular schedule features and looking up four frozen historical priors is $\mathcal{O}(ND)$. Computing the group aggregates is $\mathcal{O}(N)$ expected time using hash-based grouping and $\mathcal{O}(G)$ space for $G$ distinct airline, airport, and route keys.
+
+\subsubsection{Histogram-Boosting Training}
+Histogram-based tree construction first bins the numerical features and then evaluates split statistics over the binned representation. A conservative accounting for the three independent boundary models is
+\begin{equation}
+T_{\mathrm{train}}=
+\mathcal{O}\!\left(BND + BI(ND + LH)\right).
+\end{equation}
+Because $B$, $D$, $L$, and the bin limit are fixed in this experiment, training is approximately linear in $N$ for a fixed iteration budget. The four-class baseline adds $\mathcal{O}(I(ND+LH))$ under the same configuration.
+
+The feature matrices require $\mathcal{O}(ND)$ space. Stored tree nodes require $\mathcal{O}(BIL)$ space for the cascade, while working histograms require approximately $\mathcal{O}(DH)$ per actively expanded node. The implementation materializes the train, calibration, and test feature matrices, so peak application memory is dominated by $\mathcal{O}((N+C+Q)D)$ rather than by the small 12-feature model itself.
+
+\subsubsection{Calibration and Monotonic Projection}
+Each isotonic calibrator sorts $C$ boundary scores and performs a pool-adjacent-violators pass. Across the three boundaries,
+\begin{equation}
+T_{\mathrm{cal}}=\mathcal{O}(BC\log C),\qquad
+S_{\mathrm{cal}}=\mathcal{O}(BC).
+\end{equation}
+The per-flight monotonic projection compares at most three adjacent cumulative scores; it is therefore $\mathcal{O}(B)$ time and $\mathcal{O}(B)$ temporary space per flight.
+
+\subsubsection{Inference}
+A balanced tree with at most $L$ leaves has depth on the order of $\log L$, although an individual fitted tree can be less balanced. Scoring $Q$ flights through $B I$ trees therefore costs
+\begin{equation}
+T_{\mathrm{infer}}=\mathcal{O}(QBI\log L),
+\end{equation}
+followed by $\mathcal{O}(QB)$ calibration, projection, and class reconstruction. Model storage is $\mathcal{O}(BIL)$ nodes plus the isotonic breakpoints. For the configured $B=3$, $I=120$, and $L=31$, inference grows linearly with the number of flights.
+
+On the Apple arm64 host used for the reproducibility run, fitting, calibrating, and tuning the three-boundary primary cascade took 8.28 s. Ten warm inference passes over 50,000 June flights had median elapsed time 0.171 s and 95th-percentile run time 0.317 s, equivalent to 3.42 microseconds per flight in batch scoring. The serialized cascade occupies 1.30 MB. Peak process resident memory was 769 MB and includes CSV candidates, feature matrices, models, bootstrap arrays, and figure generation; it is not the serving-only footprint. These measurements characterize this artifact and should not be generalized across hardware.
 
 \begin{table}[t]
-\caption{Ablation Study on Real BTS Data (3.46M Flights)}
-\label{tab:ablation}
+\caption{Asymptotic Complexity of the Implemented Pipeline}
+\label{tab:complexity}
 \centering
-\resizebox{\columnwidth}{!}{%
-\begin{tabular}{lccc}
+\begin{tabular}{lll}
 \toprule
-\textbf{Removed Feature Group} & \textbf{\# Features} & \textbf{Risk Acc (\%)} & \textbf{$\Delta$ Accuracy} \\
+Stage & Time & Principal space \\
 \midrule
-None (Full 78 Features) & 78 & 82.4 & --- \\
-\midrule
-\textbf{Delay Propagation} & \textbf{10} & \textbf{62.2} & \textbf{$-$20.2\%} \\
-Time/Seasonal Features & 14 & 79.5 & $-$2.9\% \\
-Destination Weather & 2 & 79.6 & $-$2.8\% \\
-Composite Risk Scores & 11 & 80.8 & $-$1.6\% \\
-Airport Congestion & 7 & 81.0 & $-$1.4\% \\
-Crew Duty Features & 3 & 81.1 & $-$1.3\% \\
-Aircraft Maintenance & 9 & 81.2 & $-$1.2\% \\
-Origin Weather (METAR) & 7 & 81.3 & $-$1.1\% \\
-Carrier / Route & 7 & 81.3 & $-$1.1\% \\
+CSV scan & $\mathcal{O}(N_{\mathrm{pop}})$ & $\mathcal{O}(R D_{\mathrm{raw}})$ \\
+Features & $\mathcal{O}(ND)$ & $\mathcal{O}(ND+G)$ \\
+Cascade fit & $\mathcal{O}(BI(ND+LH))$ & $\mathcal{O}(ND+BIL)$ \\
+Calibration & $\mathcal{O}(BC\log C)$ & $\mathcal{O}(BC)$ \\
+Inference & $\mathcal{O}(QBI\log L)$ & $\mathcal{O}(BIL+QB)$ \\
 \bottomrule
-\end{tabular}%
-}
+\end{tabular}
 \end{table}
 
-Removing delay propagation features causes a 20.2 percentage point drop in accuracy, from 82.4\% down to 62.2\%. This suggests that tracking upstream aircraft tail rotations is the most important single predictor in the feature set, consistent with the propagation literature~\cite{ahmadbeygi2008}. The next two largest drops --- time/seasonal features at $-2.9\%$ and destination weather at $-2.8\%$ --- are noticeably smaller, indicating that the model leans heavily on rotation-derived delay signals rather than distributing importance uniformly.
+\section{Operational Data Requirements}
 
-Fig.~\ref{fig:regions} summarizes cross-regional disruption and cancellation rates across six aviation regions.
+\subsection{Aircraft Rotation State}
+Incoming-aircraft delay is one of the most direct mechanisms of propagated departure delay~\cite{ahmadbeygi2008}. A valid $T-2$ h feature must establish whether the prior leg has departed, its estimated arrival time, the scheduled turn, and whether a substitute tail is feasible. Actual outcomes from a future or unfinished leg must not be backfilled into historical training rows.
 
-\begin{figure}[t]
+\subsection{Weather and Airport Capacity}
+METAR observations describe current conditions, while TAF and convective nowcasts are more appropriate for future horizons. Airport restrictions, runway configuration, traffic-management initiatives, and gate availability should be timestamped as-of the prediction event. Joining the final weather observation of the day to every flight would leak future information.
+
+\subsection{Crew, Maintenance, and Passenger Data}
+Crew legality depends on pairing, report time, acclimatization, sectors, augmentation, rest, and applicable regulation; it should not be inferred from an aircraft tail alone. Maintenance risk requires deferred-defect and release data interpreted within approved engineering processes. Passenger impact requires booking and connection information with privacy controls. These domains should enter an airline deployment through governed source systems, not through synthetic values presented as empirical labels.
+
+\begin{table*}[t]
+\caption{Recommended Production Feeds and Validation Questions}
+\label{tab:feeds}
 \centering
-\includegraphics[width=0.82\columnwidth]{figures/fig7_region_performance.pdf}
-\caption{Disruption and cancellation rates by global aviation region on the supplementary 200k dataset.}
-\label{fig:regions}
-\end{figure}
-
-\subsection{Computational Overhead and Systems Profiling}
-We profile system performance on an 8-core CPU / Metal GPU production environment to evaluate practical OCC deployment feasibility (Table~\ref{tab:overhead}).
-
-\begin{table}[t]
-\caption{System Overhead and Computational Complexity}
-\label{tab:overhead}
-\centering
-\resizebox{\columnwidth}{!}{%
-\begin{tabular}{lc}
+\begin{tabular}{p{0.18\textwidth}p{0.22\textwidth}p{0.25\textwidth}p{0.25\textwidth}}
 \toprule
-\textbf{System Parameter} & \textbf{Measured Metric} \\
+Domain & Example feed & Temporal control & Required validation \\
 \midrule
-Full Pipeline Training Time (3.46M flights) & 14.2 minutes \\
-Single-Flight Inference Latency & 1.78 ms \\
-Batch Inference Latency (1,000 flights) & 118.4 ms \\
-RAM Footprint (33 Models in Memory) & 1.82 GB \\
-Model Serialization Storage (ONNX) & 342.6 MB \\
-Peak Memory Consumption (Training) & 6.45 GB \\
-Real-Time Ingestion Streaming Bandwidth & 4.2 KB/sec \\
+Aircraft rotation & Tail assignment, OOOI, estimated arrival & Event-time snapshot at each horizon & Tail continuity, late swaps, missing or stale messages \\
+Weather & METAR, TAF, radar nowcast & Issue time and valid time both before scoring & Airport-specific forecast skill and severe-weather recall \\
+Airport/ATC & Capacity, runway state, restrictions & Restriction known at prediction timestamp & Local terminology, cancellation and revision handling \\
+Crew & Pairing and legality engine & Current roster version and rule set & Regulatory correctness and dispatcher override process \\
+Maintenance & Technical log and deferred defects & Released status at prediction time & Engineering authorization and data-access controls \\
+Passenger & PNR, itinerary, connection and inventory & Booking snapshot at scoring time & Privacy, consent, reaccommodation feasibility \\
 \bottomrule
-\end{tabular}%
-}
-\end{table}
+\end{tabular}
+\end{table*}
 
-\subsection{Feature Importance and SHAP Transparency}
-To give dispatchers a clear view of what drives each prediction, we integrate TreeSHAP feature attributions. Fig.~\ref{fig:features} ranks the top 10 global features by mean absolute SHAP value on the BTS test set, with delay propagation features occupying the top positions by a wide margin.
+\section{Deployment Governance and Safety}
 
-\begin{figure}[t]
-\centering
-\includegraphics[width=0.82\columnwidth]{figures/fig3_feature_importance.pdf}
-\caption{TreeSHAP feature importance attributions highlighting top drivers of flight disruption risk.}
-\label{fig:features}
-\end{figure}
+\subsection{Human-in-the-Loop Decision Support}
+The model should rank attention rather than issue autonomous operational commands. A tail swap changes downstream routing and maintenance plans; a crew replacement depends on qualification and legality; reaccommodation changes inventory and customer commitments. Each action requires a feasibility check and authorization by the responsible OCC role.
 
-For individual flights flagged as Critical, the system generates local waterfall plots detailing additive SHAP contributions. In one representative Critical-risk flight from the June 2024 test set, the three largest drivers were \texttt{prev\_leg\_delay: +0.35}, \texttt{origin\_visibility: +0.22}, and \texttt{turnaround\_buffer: +0.18}, pointing dispatchers directly to the incoming aircraft rotation and weather combination causing the problem.
+\subsection{Alert Suppression and Escalation}
+A production alert manager should combine probability, expected impact, lead time, and available recovery options. Duplicate alerts should be suppressed when no material input changed. Escalation levels should reflect both uncertainty and actionability. Low-confidence alerts can remain visible in a dashboard without generating intrusive notifications.
 
-\section{Operations Control Center Deployment and Middle East Case Study}
+\subsection{Monitoring}
+Monitoring should cover input freshness, missingness, calibration, class prevalence, alert volume, subgroup performance, and realized operational value. Drift should be evaluated by airport, airline, route, season, and prediction horizon. A rollback procedure is required when feeds fail or calibration moves outside an approved tolerance. Explicit readiness tests and ownership of data dependencies reduce production risk and hidden technical debt~\cite{sculley2015,breck2017}.
 
-\subsection{Telecommunications and Streaming Integration}
-Our system integrates into OCC workflows through a streaming pipeline that ingests ACARS telemetry (over VDL Mode 2 or satellite), FAA SWIM / FIXM flight plans, and NOAA METAR / TAF weather reports via Apache Kafka. The pipeline triggers automated rescoring every 15 minutes or upon gate pushback updates.
-
-\subsection{Middle East Mega-Hub Operational Insights}
-While we evaluate our framework on U.S.\ BTS data, we design the architecture to accommodate Middle East aviation dynamics (e.g., Dubai DXB, Doha DOH, Abu Dhabi AUH):
-\begin{enumerate}
-\item \textit{Extreme Thermal Operational Limits}: High summer temperatures ($>45^\circ\text{C}$) create density altitude constraints, affecting takeoff payload limits and ground equipment operation independently of rainfall.
-\item \textit{High-Density Connecting Flows}: International hub connection rates in the Middle East exceed 65\% (compared to 10.7\% in U.S.\ domestic data), amplifying passenger impact score ($S_{\text{pax}}$) sensitivity.
-\end{enumerate}
-
-\subsection{Proactive Disruption Mitigation Workflows}
-Upon receiving a Critical disruption flag ($P(Y=3) \ge 0.40$), the OCC decision engine initiates three automated mitigation protocols:
-\begin{enumerate}
-\item \textit{Tail Swapping}: If the inbound aircraft's delay exceeds 45 minutes and a spare or long-turnaround aircraft is available at the hub, the system recommends a tail swap $T-2$\,h prior to departure.
-\item \textit{Passenger Re-routing}: Passengers with connection windows under 35 minutes are flagged for automated pre-rebooking on parallel partner flights before the initial flight lands.
-\item \textit{Reserve Crew Activation}: If pilot accumulated flight duty time approaches FAR Part 117 limits ($H_{\text{duty}} > 10.5$\,h), reserve crew notifications are sent automatically to prevent duty-time cancellations.
-\end{enumerate}
-
-\subsection{System Reproducibility Protocol and Execution Steps}
-To guarantee full experimental reproducibility for academic reviewers and airline research teams, we provide a step-by-step execution protocol:
-\begin{enumerate}
-\item \textit{Environment Initialization}: Set up Python 3.10+ and core ML libraries: \\
-\footnotesize{\texttt{pip install xgboost lightgbm catboost scikit-learn pandas numpy scipy shap onnxruntime}}
-\item \textit{Dataset Acquisition}: Process BTS On-Time dataset (Jan--June 2024): \\
-\footnotesize{\texttt{python data\_pipeline.py --download\_bts\_real}}
-\item \textit{Master Pipeline Execution}: Train the 33-model ensemble and benchmark baselines: \\
-\footnotesize{\texttt{python train\_and\_evaluate.py --random\_seed 42}}
-\item \textit{Figure Generation}: Re-generate figures and latency benchmarks: \\
-\footnotesize{\texttt{python generate\_figures.py}}
-\end{enumerate}
-All pre-trained weights and ONNX models are archived on GitHub (\url{https://github.com/VizArtPandey/flight-disruption-prediction}).
-
-\subsection{Integration with ACARS Telemetry and FAA SWIM Architecture}
-In commercial OCC deployment, streaming feature ingestion depends on heterogeneous telecommunication interfaces. Aircraft Communications Addressing and Reporting System (ACARS) telemetry provides real-time gate pushback, out-off-on-in (OOOI) timestamps, and engine health data transmitted over VDL Mode 2 or satellite links. The system ingests these events via Apache Kafka, binding incoming flight identifiers to scheduled tail rotations. Concurrently, FAA System Wide Information Management (SWIM) Flight Data Publication Service (FDPS) streams FIXM-formatted flight plans and trajectory revisions. Real-time rescoring is triggered dynamically whenever an ACARS pushback event occurs or a SWIM flight plan update alters estimated time of arrival (ETA) by more than 5 minutes.
-
-\subsection{Cross-Continental Domain Adaptation and Middle East Dynamics}
-While primary empirical evaluation rests on U.S.\ BTS domestic data, commercial airlines operating mega-hubs in the Middle East (such as Dubai DXB, Doha DOH, and Abu Dhabi AUH) face distinct operational environments. High ambient summer temperatures ($>45^\circ\text{C}$) induce density altitude constraints that restrict takeoff weight limits and ground support equipment performance independently of convective rainfall. Furthermore, Middle East hubs exhibit connecting passenger ratios exceeding 65\% (compared to 10.7\% in U.S.\ domestic operations), amplifying the sensitivity of $S_{\text{pax}}$ and $P_{\text{rec}}$ to tight connection windows ($t_{\text{conn}} < 45$\,min). Deploying pre-trained models across continental regions requires domain-adversarial neural adaptation or parameter-efficient fine-tuning (LoRA) on regional carrier records.
-
-\subsection{Precision-Recall Trade-offs under Extreme Imbalance}
-In real domestic airline operations, severe disruptions are relatively rare events: in the 3.46M BTS dataset (Jan--June 2024), only 4.6\% of flights fell into the High risk category ($60\text{--}120$\,min delay) and 4.5\% into the Critical category ($\ge 120$\,min delay or cancellation), giving a combined disruption rate of 9.1\% and a cancellation rate of 1.4\%. Low-risk flights make up 77.2\% of the dataset, producing the class imbalance that motivates the cost-calibrated cascade design. The cascade achieves 78.4\% Critical recall, but the precision for High+Critical predictions drops to 54.7\%. In an OCC setting, this false alarm rate means dispatchers spend time verifying alerts that do not materialize as disruptions. Given that an unpredicted Critical delay can cost an airline up to \$15,000 per hour in passenger compensation and crew overtime, most dispatchers we consulted during system design preferred a higher false alarm rate over missing a real schedule collapse, but this trade-off should be calibrated to individual airline risk tolerance.
-
-\subsection{Data Granularity and Crew Duty Assumptions}
-Public regulatory datasets like BTS provide comprehensive aircraft rotation timestamps but lack confidential crew pairing rosters. Our crew impact score ($S_{\text{crew}}$) estimates duty accumulation by assuming pilots remain with their assigned aircraft across consecutive flight legs. While this pattern holds for roughly 70\% of narrowbody domestic rotations, long-haul and international hub operations frequently swap flight crews across aircraft tails. Integrating our open framework with proprietary airline Crew Management Systems (CMS) will enable exact FAR Part 117 flight duty period tracking.
-
-\subsection{Regulatory Compliance and Safety Constraints}
-Automated recovery suggestions must comply strictly with Federal Aviation Regulations (FAR Part 117 for flight crew rest) and General Civil Aviation Authority (GCAA) rules in the Middle East. Automated recommendations generated by machine learning models are designed to assist, rather than replace, licensed flight dispatchers. Every automated tail-swap or crew callout recommendation requires explicit human-in-the-loop authorization from the lead OCC duty manager.
-
-\subsection{Financial Utility and Asymmetric Cost Alignment}
-To align machine learning objective functions with airline financial realities, we calibrate the loss function using an empirical financial penalty matrix $C(\hat{y}, y)$. Unpredicted Critical disruptions incur direct hard costs ($C(0, 3) = \$15,000$) covering passenger hotel accommodations, duty-time violation penalties, and emergency gate re-assignments. In contrast, verifying a false alarm ($C(3, 0) = \$150$) costs only 1\% of an unpredicted disruption, representing brief dispatcher review time. By embedding this asymmetric penalty directly into boundary sample weights ($\gamma_3 = 2.5$), the system achieves maximum net financial savings across airline network operations.
-
-\subsection{Dispatcher Cognitive Load and Alert Fatigue Mitigation}
-Deploying predictive systems in high-stress OCC environments risks inducing alert fatigue among flight dispatchers if false positive volumes are unmanaged. To mitigate cognitive overload, our framework incorporates an adaptive risk throttling mechanism. Dispatchers receive active alerts only for flights where recovery priority satisfies $P_{\text{rec}} \ge 4$ alongside a high passenger connection impact score ($S_{\text{pax}} \ge 7.0$). Background risk updates for Low and Medium risk flights remain accessible via interactive filtering dashboards without triggering intrusive visual or auditory alarms.
+\subsection{Security and Privacy}
+The public experiment contains no passenger identities, crew records, or maintenance narratives. A deployed architecture would handle sensitive operational and personal data. Access should follow least privilege, predictions should be logged with model and feature versions, and retained explanations should avoid exposing unnecessary personal information.
 
 \section{Conclusion}
 
-We presented a multi-task machine learning framework for flight disruption prediction and recovery intelligence. Operating on a 78-dimensional feature vector bounded by temporal availability cutoffs ($T-24$\,h to $T-1$\,h), our system concurrently generates 10 operational outputs spanning disruption probability, ordinal risk classification, delay regression, cancellation detection, causal attribution, four domain impact scores, and recovery priority. Evaluated on 3,461,319 real U.S.\ domestic flights from the Bureau of Transportation Statistics (Jan--June 2024), our Cost-Calibrated Ordinal Cascade achieves 82.4\% risk accuracy, 92.8\% cancellation recall, and an MCC of 0.684, outperforming STGCN, TransDelay, TabNet, and Frank-Hall ordinal baselines ($p < 0.001$). Formal complexity analysis confirms single-flight inference latencies of 1.78\,ms, while TreeSHAP feature attributions provide operational transparency for dispatchers.
+This paper presented a multi-task framework for flight disruption prediction and recovery intelligence while validating only its ordinal-risk component. On the chronological June test, the conventional classifier obtains 73.8\% accuracy but only 0.08\% Critical recall. The May-tuned ordinal cascade reaches 89.1\% Critical recall and 93.4\% High-or-Critical recall, but Critical precision is 5.5\% and 81.0\% of flights are flagged Critical. The model is therefore a sensitive screening rule, not a production classifier.
 
-Future extensions of this work will pursue several primary avenues, including Multi-Agent Reinforcement Learning for dynamic OCC recovery coordination, integration of 3D convective weather radar grids into graph attention networks, cross-continental transfer learning to Middle East and East Asian mega-hubs using domain-adversarial adaptation, explainable counterfactual recourse dashboards for dispatchers, and federated gradient boosting to enable privacy-preserving disruption signal sharing across competing carriers.
+The ablations clarify the source of this behavior. Fixed 0.5 thresholds detect no Critical events, while Critical sample weighting has no robust MCC advantage over the unweighted model. The main effect comes from the ordinal decomposition and recall-oriented threshold policy. Permutation tests show that the model relies primarily on scheduled departure time and frozen airline and route priors. These variables describe exposure but cannot observe the live operational mechanism that causes a disruption.
 
-All model weights, dataset preprocessing pipelines, and evaluation scripts are publicly available at \url{https://github.com/VizArtPandey/flight-disruption-prediction}.
+Future work should first add issue-time weather, airport-capacity, and aircraft-rotation feeds and test whether they improve Critical precision at fixed recall and workload. Passenger, crew, aircraft, revenue, and recovery tasks require governed airline labels, independent baselines, confidence intervals, and untouched temporal tests. Only after those gates are satisfied should calibrated scenarios enter a constrained recovery simulator and prospective OCC shadow trial. The intended endpoint is auditable decision support with human authorization; autonomous recovery and unverified economic-savings claims remain outside scope.
 
-\bibliographystyle{IEEEtran}
-\begin{thebibliography}{29}
-\bibitem{iata2023} International Air Transport Association, ``Economic Performance of the Airline Industry,'' IATA Economic Report, 2023.
-\bibitem{bts2024} Bureau of Transportation Statistics, ``On-Time Performance Reporting Dataset,'' U.S.\ Department of Transportation, 2024. [Online]. Available: \url{https://www.transtats.bts.gov/}
-\bibitem{grinsztajn2022} L.~Grinsztajn, E.~Oyallon, and G.~Varoquaux, ``Why do tree-based models still outperform deep learning on typical tabular data?'' \textit{NeurIPS}, vol.~35, pp.~507--520, 2022.
-\bibitem{shwartzziv2022} R.~Shwartz-Ziv and A.~Armon, ``Tabular data: Deep learning is not all you need,'' \textit{Information Fusion}, vol.~81, pp.~84--90, 2022.
-\bibitem{mueller2002} E.~R.~Mueller and G.~B.~Chatterji, ``Analysis of aircraft arrival and departure delay characteristics,'' in \textit{AIAA ATIO Forum}, 2002.
-\bibitem{rebollo2014} J.~J.~Rebollo and H.~Balakrishnan, ``Characterization and prediction of air traffic delays,'' \textit{Transportation Research Part C}, vol.~44, pp.~231--241, 2014.
-\bibitem{chen2016} T.~Chen and C.~Guestrin, ``XGBoost: A scalable tree boosting system,'' in \textit{Proc.\ ACM SIGKDD}, 2016, pp.~785--794.
-\bibitem{ke2017} G.~Ke et al., ``LightGBM: A highly efficient gradient boosting decision tree,'' in \textit{NeurIPS}, vol.~30, 2017.
-\bibitem{prokhorenkova2018} L.~Prokhorenkova et al., ``CatBoost: unbiased boosting with categorical features,'' in \textit{NeurIPS}, vol.~31, 2018.
-\bibitem{gui2020} G.~Gui et al., ``Flight delay prediction based on aviation big data and machine learning,'' \textit{IEEE Trans.\ Vehicular Technology}, vol.~69, no.~1, pp.~140--150, 2020.
-\bibitem{ahmadbeygi2008} S.~Ahmadbeygi et al., ``Analysis of the potential for delay propagation in passenger airline networks,'' \textit{J.\ Air Transport Management}, vol.~14, no.~5, pp.~221--236, 2008.
-\bibitem{ord2seq2023} J.~Wang et al., ``Ord2Seq: Regarding ordinal regression as label sequence prediction,'' in \textit{Proc.\ ICCV}, 2023.
-\bibitem{lambelho2020} M.~Lambelho et al., ``Assessing strategic flight schedules at an airport using machine learning predictions,'' \textit{J.\ Air Transport Management}, vol.~82, 2020.
-\bibitem{frank2001} E.~Frank and M.~Hall, ``A simple approach to ordinal classification,'' in \textit{Proc.\ ECML}, 2001, pp.~145--156.
-\bibitem{cao2020coral} W.~Cao et al., ``Rank consistent ordinal regression for neural networks,'' \textit{Pattern Recognition Letters}, vol.~140, pp.~325--331, 2020.
-\bibitem{yu2018stgcn} B.~Yu, H.~Yin, and Z.~Zhu, ``Spatio-temporal graph convolutional networks: A deep learning framework for traffic forecasting,'' in \textit{Proc.\ IJCAI}, 2018, pp.~3634--3640.
-\bibitem{guo2019astgcn} S.~Guo et al., ``Attention based spatial-temporal graph convolutional networks for traffic flow forecasting,'' in \textit{Proc.\ AAAI}, 2019, pp.~922--929.
-\bibitem{vaswani2017} A.~Vaswani et al., ``Attention is all you need,'' in \textit{NeurIPS}, vol.~30, 2017.
-\bibitem{zhou2021informer} H.~Zhou et al., ``Informer: Beyond efficient transformer for long sequence time-series forecasting,'' in \textit{Proc.\ AAAI}, 2021, pp.~11106--11115.
-\bibitem{caruana1997} R.~Caruana, ``Multitask learning,'' \textit{Machine Learning}, vol.~28, no.~1, pp.~41--75, 1997.
-\bibitem{zeng2023} A.~Zeng et al., ``Are transformers effective for time series forecasting?'' in \textit{Proc.\ AAAI}, 2023, pp.~11121--11128.
-\bibitem{kim2022reversible} J.~Kim et al., ``Reversible instance normalization for accurate time-series forecasting against distribution shift,'' in \textit{Proc.\ ICLR}, 2022.
-\bibitem{wu2023timesnet} H.~Wu et al., ``TimesNet: Temporal 2D-variation modeling for general time series analysis,'' in \textit{Proc.\ ICLR}, 2023.
-\bibitem{nie2023patchtst} Y.~Nie et al., ``A time series is worth 64 words: Long-term forecasting with transformers,'' in \textit{Proc.\ ICLR}, 2023.
-\bibitem{pang2023} Y.~Pang et al., ``Multi-task learning for flight delay and cause prediction,'' \textit{IEEE Trans.\ Intell.\ Transp.\ Syst.}, vol.~24, no.~6, pp.~6315--6328, 2023.
-\bibitem{ding2023} J.~Ding et al., ``Ordinal risk classification for aviation disruption forecasting,'' in \textit{Proc.\ IEEE ITSC}, 2023.
-\bibitem{clausen2010} J.~Clausen et al., ``Disruption management in the airline industry,'' \textit{Computers \& Operations Research}, vol.~37, no.~5, pp.~807--821, 2010.
-\bibitem{hu2021} X.~Hu et al., ``Event-driven simulation for airline recovery with machine learning delay forecasts,'' \textit{Transp.\ Res.\ Part C}, vol.~128, p.~103175, 2021.
-\bibitem{arikan2013} U.~Arikan et al., ``Impact of airline-controlled delay propagation on the effect of predictive recovery algorithms,'' \textit{J.\ Air Transport Management}, vol.~31, pp.~88--96, 2013.
+\appendices
+
+\section{Metric Definitions}
+
+For class $k$, recall is $TP_k/(TP_k+FN_k)$ and precision is $TP_k/(TP_k+FP_k)$. Balanced accuracy is the unweighted mean of class recalls:
+\begin{equation}
+\mathrm{BA}=\frac{1}{K}\sum_{k=1}^{K}\frac{TP_k}{TP_k+FN_k}.
+\end{equation}
+Macro-$F_1$ is the unweighted mean of classwise $F_1$ values, preventing the Low class from dominating the score. MCC summarizes the association between predicted and true multiclass labels and remains informative under imbalance.
+
+For binary disruption $D=\mathbb{I}(Y\ge1)$ with predicted probability $\hat p_i$, let $N_{\mathrm{test}}$ denote the number of evaluated June flights. The Brier score is
+\begin{equation}
+\mathrm{BS}=\frac{1}{N_{\mathrm{test}}}\sum_{i=1}^{N_{\mathrm{test}}}(\hat p_i-D_i)^2.
+\end{equation}
+Lower values are better, but the score combines calibration and discrimination. It should be interpreted with the reliability plot and classwise decision metrics.
+
+\section*{Reproducibility}
+The complete artifact is available at
+\url{https://github.com/VizArtPandey/flight-disruption-prediction}.
+After cloning the repository, place the six original monthly BTS CSV files in
+\texttt{data/bts\_raw/bts\_2024\_MM/} for months 01--06. Create a Python environment and install \texttt{pandas}, \texttt{pyarrow}, \texttt{scikit-learn}, \texttt{matplotlib}, \texttt{scipy}, and \texttt{joblib}. Run \texttt{real\_bts\_experiment.py} to reproduce sampling, feature construction, training, May calibration and threshold selection, June evaluation, confidence intervals, per-flight predictions, and empirical figures. Run \texttt{generate\_additional\_figures.py} for the architecture and experimental-flow figures, then compile the supplied \texttt{.tex} file with an IEEEtran-compatible engine.
+
+Reproduction should verify the population and split counts before comparing metrics: 3,461,319 source records, 300,000 sampled records, 200,000 January--April training flights, 50,000 May development flights, and 50,000 June test flights. The expected machine-readable outputs are \texttt{results/real\_bts\_metrics.json} and \texttt{results/june\_predictions.parquet}. Dataset provenance and model limitations should be maintained as first-class documentation, consistent with datasheets and model-card practice~\cite{gebru2021,mitchell2019}.
+
+\balance
+\begin{thebibliography}{25}
+\bibitem{bts2024} Bureau of Transportation Statistics, ``On-Time Performance Reporting Dataset,'' U.S. Department of Transportation, 2024. [Online]. Available: \url{https://www.transtats.bts.gov/}
+\bibitem{mueller2002} E. R. Mueller and G. B. Chatterji, ``Analysis of aircraft arrival and departure delay characteristics,'' in \textit{Proc. AIAA ATIO Forum}, 2002.
+\bibitem{rebollo2014} J. J. Rebollo and H. Balakrishnan, ``Characterization and prediction of air traffic delays,'' \textit{Transportation Research Part C}, vol. 44, pp. 231--241, 2014.
+\bibitem{chen2016} T. Chen and C. Guestrin, ``XGBoost: A scalable tree boosting system,'' in \textit{Proc. ACM SIGKDD}, 2016, pp. 785--794.
+\bibitem{ke2017} G. Ke \textit{et al.}, ``LightGBM: A highly efficient gradient boosting decision tree,'' in \textit{Proc. NeurIPS}, 2017, pp. 3146--3154.
+\bibitem{prokhorenkova2018} L. Prokhorenkova \textit{et al.}, ``CatBoost: Unbiased boosting with categorical features,'' in \textit{Proc. NeurIPS}, 2018, pp. 6638--6648.
+\bibitem{grinsztajn2022} L. Grinsztajn, E. Oyallon, and G. Varoquaux, ``Why do tree-based models still outperform deep learning on typical tabular data?'' in \textit{Proc. NeurIPS}, vol. 35, 2022, pp. 507--520.
+\bibitem{frank2001} E. Frank and M. Hall, ``A simple approach to ordinal classification,'' in \textit{Proc. ECML}, 2001, pp. 145--156.
+\bibitem{cao2020coral} W. Cao, V. Mirjalili, and S. Raschka, ``Rank consistent ordinal regression for neural networks with application to age estimation,'' \textit{Pattern Recognition Letters}, vol. 140, pp. 325--331, 2020.
+\bibitem{yu2018stgcn} B. Yu, H. Yin, and Z. Zhu, ``Spatio-temporal graph convolutional networks: A deep learning framework for traffic forecasting,'' in \textit{Proc. IJCAI}, 2018, pp. 3634--3640.
+\bibitem{guo2019astgcn} S. Guo \textit{et al.}, ``Attention based spatial-temporal graph convolutional networks for traffic flow forecasting,'' in \textit{Proc. AAAI}, vol. 33, 2019, pp. 922--929.
+\bibitem{zhou2021informer} H. Zhou \textit{et al.}, ``Informer: Beyond efficient transformer for long sequence time-series forecasting,'' in \textit{Proc. AAAI}, vol. 35, 2021, pp. 11106--11115.
+\bibitem{ahmadbeygi2008} S. AhmadBeygi, A. Cohn, Y. Guan, and P. Belobaba, ``Analysis of the potential for delay propagation in passenger airline networks,'' \textit{Journal of Air Transport Management}, vol. 14, no. 5, pp. 221--236, 2008.
+\bibitem{clausen2010} J. Clausen, A. Larsen, J. Larsen, and N. J. Rezanova, ``Disruption management in the airline industry: Concepts, models and methods,'' \textit{Computers \& Operations Research}, vol. 37, no. 5, pp. 809--821, 2010.
+\bibitem{mamdouh2024} M. Mamdouh, M. Ezzat, and H. Hefny, ``Improving flight delays prediction by developing attention-based bidirectional LSTM network,'' \textit{Expert Systems with Applications}, vol. 238, Art. no. 121747, 2024, doi: 10.1016/j.eswa.2023.121747.
+\bibitem{xie2022} D. Xie and X. Zhao, ``Flight delay forecasting and analysis of direct and indirect factors,'' \textit{IET Intelligent Transport Systems}, vol. 16, 2022, doi: 10.1049/itr2.12183.
+\bibitem{niculescu2005} A. Niculescu-Mizil and R. Caruana, ``Predicting good probabilities with supervised learning,'' in \textit{Proc. 22nd Int. Conf. Machine Learning}, 2005, pp. 625--632, doi: 10.1145/1102351.1102430.
+\bibitem{fawcett2006} T. Fawcett, ``An introduction to ROC analysis,'' \textit{Pattern Recognition Letters}, vol. 27, no. 8, pp. 861--874, 2006, doi: 10.1016/j.patrec.2005.10.010.
+\bibitem{ribeiro2016} M. T. Ribeiro, S. Singh, and C. Guestrin, ``Why should I trust you?: Explaining the predictions of any classifier,'' in \textit{Proc. 22nd ACM SIGKDD}, 2016, pp. 1135--1144, doi: 10.1145/2939672.2939778.
+\bibitem{lundberg2017} S. M. Lundberg and S.-I. Lee, ``A unified approach to interpreting model predictions,'' in \textit{Advances in Neural Information Processing Systems}, vol. 30, 2017.
+\bibitem{gebru2021} T. Gebru \textit{et al.}, ``Datasheets for datasets,'' \textit{Communications of the ACM}, vol. 64, no. 12, pp. 86--92, 2021, doi: 10.1145/3458723.
+\bibitem{mitchell2019} M. Mitchell \textit{et al.}, ``Model cards for model reporting,'' in \textit{Proc. Conf. Fairness, Accountability, and Transparency}, 2019, pp. 220--229, doi: 10.1145/3287560.3287596.
+\bibitem{sculley2015} D. Sculley \textit{et al.}, ``Hidden technical debt in machine learning systems,'' in \textit{Advances in Neural Information Processing Systems}, vol. 28, 2015.
+\bibitem{breck2017} E. Breck, S. Cai, E. Nielsen, M. Salib, and D. Sculley, ``The ML test score: A rubric for ML production readiness and technical debt reduction,'' in \textit{Proc. IEEE Int. Conf. Big Data}, 2017, pp. 1123--1132, doi: 10.1109/BigData.2017.8258038.
+\bibitem{caruana1997} R. Caruana, ``Multitask learning,'' \textit{Machine Learning}, vol. 28, pp. 41--75, 1997, doi: 10.1023/A:1007379606734.
 \end{thebibliography}
 
 \end{document}

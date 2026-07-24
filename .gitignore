@@ -11,6 +11,8 @@ humanized_writing_guide_v2.md
 *.fdb_latexmk
 __pycache__/
 *.pyc
+venv/
+tmp/
 .DS_Store
 .vscode/
 .idea/
